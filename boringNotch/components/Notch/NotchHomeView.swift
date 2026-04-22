@@ -263,6 +263,14 @@ struct MusicControlsView: View {
             HoverButton(icon: "goforward.15", scale: .medium) {
                 MusicManager.shared.skip(seconds: 15)
             }
+        case .goBackward30:
+            HoverButton(icon: "gobackward.30", scale: .medium) {
+                MusicManager.shared.skip(seconds: -30)
+            }
+        case .goForward30:
+            HoverButton(icon: "goforward.30", scale: .medium) {
+                MusicManager.shared.skip(seconds: 30)
+            }
         case .none:
             Color.clear.frame(height: 1)
         }

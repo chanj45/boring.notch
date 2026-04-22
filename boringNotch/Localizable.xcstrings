@@ -1812,12 +1812,12 @@
         }
       }
     },
-    "Boring Notch" : {
+    "Notch Central" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boring Notch"
+            "value" : "Notch Central"
           }
         }
       }
@@ -8840,66 +8840,66 @@
         }
       }
     },
-    "Restart Boring Notch" : {
+    "Restart Notch Central" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restartovat Boring Notch"
+            "value" : "Restartovat Notch Central"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boring Notch neu starten"
+            "value" : "Notch Central neu starten"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restart Boring Notch"
+            "value" : "Restart Notch Central"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reiniciar Boring Notch"
+            "value" : "Reiniciar Notch Central"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Redémarrer Boring Notch"
+            "value" : "Redémarrer Notch Central"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Riavvia Boring Notch"
+            "value" : "Riavvia Notch Central"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boring Notch 재시작"
+            "value" : "Notch Central 재시작"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uruchom ponownie Boring Notch"
+            "value" : "Uruchom ponownie Notch Central"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boring Notch'u yeniden başlat"
+            "value" : "Notch Central'u yeniden başlat"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重启 Boring Notch"
+            "value" : "重启 Notch Central"
           }
         }
       }

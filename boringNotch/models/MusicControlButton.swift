@@ -17,6 +17,8 @@ enum MusicControlButton: String, CaseIterable, Identifiable, Codable, Defaults.S
     case favorite
     case goBackward
     case goForward
+    case goBackward30
+    case goForward30
     case none
 
     var id: String { rawValue }
@@ -41,7 +43,9 @@ enum MusicControlButton: String, CaseIterable, Identifiable, Codable, Defaults.S
         .favorite,
         .volume,
         .goBackward,
-        .goForward
+        .goForward,
+        .goBackward30,
+        .goForward30
     ]
 
     var label: String {
@@ -64,6 +68,10 @@ enum MusicControlButton: String, CaseIterable, Identifiable, Codable, Defaults.S
             return "Backward 15s"
         case .goForward:
             return "Forward 15s"
+        case .goBackward30:
+            return "Backward 30s"
+        case .goForward30:
+            return "Forward 30s"
         case .none:
             return "Empty slot"
         }
@@ -89,6 +97,10 @@ enum MusicControlButton: String, CaseIterable, Identifiable, Codable, Defaults.S
             return "gobackward.15"
         case .goForward:
             return "goforward.15"
+        case .goBackward30:
+            return "gobackward.30"
+        case .goForward30:
+            return "goforward.30"
         case .none:
             return ""
         }
