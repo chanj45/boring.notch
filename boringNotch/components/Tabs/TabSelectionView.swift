@@ -174,7 +174,7 @@ struct TelegramTabView: View {
     @ObservedObject private var store = TelegramWebViewStore.shared
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 6) {
             header
             TelegramWebViewRepresentable(webView: store.webView)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -184,7 +184,7 @@ struct TelegramTabView: View {
                         .strokeBorder(Color.white.opacity(0.08))
                 }
         }
-        .padding(.top, 10)
+        .padding(.top, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
             store.loadHomeIfNeeded()
@@ -194,18 +194,18 @@ struct TelegramTabView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Image(systemName: "paperplane.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
+                .frame(width: 24, height: 24)
                 .background(Color.white.opacity(0.08))
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("Telegram")
-                    .font(.headline)
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                 Text(store.isLoading ? "Loading…" : "Official Telegram Web")
-                    .font(.caption)
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.gray)
             }
 
@@ -237,6 +237,7 @@ struct TelegramTabView: View {
         }
         .font(.system(size: 13, weight: .medium))
         .foregroundStyle(.white)
+        .padding(.horizontal, 2)
     }
 }
 
