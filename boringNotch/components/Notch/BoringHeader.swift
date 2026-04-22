@@ -13,10 +13,11 @@ struct BoringHeader: View {
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @StateObject var tvm = ShelfStateViewModel.shared
+    @Default(.showTelegramTab) private var showTelegramTab
     var body: some View {
         HStack(spacing: 0) {
             HStack {
-                if (!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf] {
+                if shouldShowTabBar {
                     TabSelectionView()
                 } else if vm.notchState == .open {
                     EmptyView()
@@ -105,6 +106,11 @@ struct BoringHeader: View {
         }
         .foregroundColor(.gray)
         .environmentObject(vm)
+    }
+
+    private var shouldShowTabBar: Bool {
+        let shouldShowShelfTab = Defaults[.boringShelf] && (!tvm.isEmpty || coordinator.alwaysShowTabs)
+        return shouldShowShelfTab || showTelegramTab
     }
 
     func isOSDType(_ type: SneakContentType) -> Bool {
