@@ -583,6 +583,13 @@ struct ContentView: View {
                 guard !Task.isCancelled else { return }
                 
                 await MainActor.run {
+                    if self.vm.notchState == .open && self.vm.isMouseHovering() {
+                        withAnimation(self.animationSpring) {
+                            self.isHovering = true
+                        }
+                        return
+                    }
+
                     withAnimation(animationSpring) {
                         self.isHovering = false
                     }
