@@ -14,8 +14,22 @@ let batterySneakSize: CGSize = .init(width: 160, height: 1)
 
 let shadowPadding: CGFloat = 20
 let openNotchSize: CGSize = .init(width: 640, height: 190)
-let windowSize: CGSize = .init(width: openNotchSize.width, height: openNotchSize.height + shadowPadding)
+let telegramOpenNotchSize: CGSize = .init(width: 640, height: 360)
+let maxOpenNotchSize: CGSize = .init(
+    width: max(openNotchSize.width, telegramOpenNotchSize.width),
+    height: max(openNotchSize.height, telegramOpenNotchSize.height)
+)
+let maxWindowSize: CGSize = .init(width: maxOpenNotchSize.width, height: maxOpenNotchSize.height + shadowPadding)
 let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 24), closed: (top: 6, bottom: 14))
+
+func getOpenNotchSize(for view: NotchViews) -> CGSize {
+    switch view {
+    case .telegram:
+        telegramOpenNotchSize
+    case .home, .shelf:
+        openNotchSize
+    }
+}
 
 enum MusicPlayerImageSizes {
     static let cornerRadiusInset: (opened: CGFloat, closed: CGFloat) = (opened: 13.0, closed: 4.0)

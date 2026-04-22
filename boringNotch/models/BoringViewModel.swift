@@ -64,6 +64,14 @@ class BoringViewModel: NSObject, ObservableObject {
             }
             .assign(to: \.anyDropZoneTargeting, on: self)
             .store(in: &cancellables)
+
+        coordinator.$currentView
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateOpenNotchSizeIfNeeded()
+            }
+            .store(in: &cancellables)
         
         setupDetectorObserver()
     }
@@ -195,8 +203,9 @@ class BoringViewModel: NSObject, ObservableObject {
     }
 
     func open() {
-        self.notchSize = openNotchSize
+        self.notchSize = getOpenNotchSize(for: coordinator.currentView)
         self.notchState = .open
+        publishNotchFrameChange()
         
         // Force music information update when notch is opened
         MusicManager.shared.forceUpdate()
@@ -223,6 +232,8 @@ class BoringViewModel: NSObject, ObservableObject {
         } else if !coordinator.openLastTabByDefault {
             coordinator.currentView = .home
         }
+
+        publishNotchFrameChange()
     }
 
     func closeHello() {
@@ -232,5 +243,19 @@ class BoringViewModel: NSObject, ObservableObject {
                 close()
             }
         }
+    }
+
+    private func updateOpenNotchSizeIfNeeded() {
+        guard notchState == .open else { return }
+
+        let nextSize = getOpenNotchSize(for: coordinator.currentView)
+        guard notchSize != nextSize else { return }
+
+        notchSize = nextSize
+        publishNotchFrameChange()
+    }
+
+    private func publishNotchFrameChange() {
+        NotificationCenter.default.post(name: .notchFrameChanged, object: self)
     }
 }

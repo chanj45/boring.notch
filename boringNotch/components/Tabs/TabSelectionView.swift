@@ -177,6 +177,7 @@ struct TelegramTabView: View {
         VStack(spacing: 10) {
             header
             TelegramWebViewRepresentable(webView: store.webView)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
                 .overlay {
                     RoundedRectangle(cornerRadius: 18)

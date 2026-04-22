@@ -232,6 +232,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         detector.startMonitoring()
     }
 
+    @MainActor
+    private func windowFrame(for screen: NSScreen, notchSize: CGSize) -> NSRect {
+        let height = notchSize.height + shadowPadding
+
+        return NSRect(
+            x: screen.frame.origin.x + (screen.frame.width / 2) - maxWindowSize.width / 2,
+            y: screen.frame.origin.y + screen.frame.height - height,
+            width: maxWindowSize.width,
+            height: height
+        )
+    }
+
     private func handleDragEntersNotchRegion(onScreen screen: NSScreen) {
         guard let uuid = screen.displayUUID else { return }
         
@@ -245,7 +257,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func createBoringNotchWindow(for screen: NSScreen, with viewModel: BoringViewModel) -> NSWindow {
-        let rect = NSRect(x: 0, y: 0, width: windowSize.width, height: windowSize.height)
+        let rect = windowFrame(for: screen, notchSize: viewModel.notchSize)
         let styleMask: NSWindow.StyleMask = [.borderless, .nonactivatingPanel, .utilityWindow, .hudWindow]
         
         let window = BoringNotchSkyLightWindow(contentRect: rect, styleMask: styleMask, backing: .buffered, defer: false)
@@ -278,17 +290,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    private func positionWindow(_ window: NSWindow, on screen: NSScreen, changeAlpha: Bool = false) {
+    private func positionWindow(
+        _ window: NSWindow,
+        on screen: NSScreen,
+        with viewModel: BoringViewModel,
+        changeAlpha: Bool = false
+    ) {
         if changeAlpha {
             window.alphaValue = 0
         }
 
-        let screenFrame = screen.frame
-        window.setFrameOrigin(
-            NSPoint(
-                x: screenFrame.origin.x + (screenFrame.width / 2) - window.frame.width / 2,
-                y: screenFrame.origin.y + screenFrame.height - window.frame.height
-            ))
+        window.setFrame(windowFrame(for: screen, notchSize: viewModel.notchSize), display: true)
         window.alphaValue = 1
     }
 
@@ -316,6 +328,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 self?.adjustWindowPosition()
                 self?.setupDragDetectors()
+            }
+        })
+
+        observers.append(NotificationCenter.default.addObserver(
+            forName: Notification.Name.notchFrameChanged, object: nil, queue: nil
+        ) { [weak self] notification in
+            Task { @MainActor in
+                guard let self,
+                      let viewModel = notification.object as? BoringViewModel,
+                      let screen = viewModel.screenUUID.flatMap(NSScreen.screen(withUUID:))
+                        ?? self.window?.screen
+                        ?? NSScreen.main
+                        ?? NSScreen.screens.first else { return }
+
+                if Defaults[.showOnAllDisplays],
+                   let uuid = viewModel.screenUUID,
+                   let window = self.windows[uuid] {
+                    self.positionWindow(window, on: screen, with: viewModel)
+                } else if viewModel === self.vm, let window = self.window {
+                    self.positionWindow(window, on: screen, with: viewModel)
+                }
             }
         })
 
@@ -530,7 +563,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
 
                 if let window = windows[uuid], let viewModel = viewModels[uuid] {
-                    positionWindow(window, on: screen, changeAlpha: changeAlpha)
+                    positionWindow(window, on: screen, with: viewModel, changeAlpha: changeAlpha)
 
                     if viewModel.notchState == .closed {
                         viewModel.close()
@@ -555,14 +588,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             vm.screenUUID = selectedScreen.displayUUID
-            vm.notchSize = getClosedNotchSize(screenUUID: selectedScreen.displayUUID)
+            if vm.notchState == .closed {
+                vm.notchSize = getClosedNotchSize(screenUUID: selectedScreen.displayUUID)
+            }
 
             if window == nil {
                 window = createBoringNotchWindow(for: selectedScreen, with: vm)
             }
 
             if let window = window {
-                positionWindow(window, on: selectedScreen, changeAlpha: changeAlpha)
+                positionWindow(window, on: selectedScreen, with: vm, changeAlpha: changeAlpha)
 
                 if vm.notchState == .closed {
                     vm.close()
