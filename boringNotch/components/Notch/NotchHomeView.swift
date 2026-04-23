@@ -208,6 +208,10 @@ struct MusicControlsView: View {
                 slotView(for: slot)
                     .frame(alignment: .center)
             }
+
+            if musicManager.supportsSpotifyAudioOutputSelection {
+                SpotifyAudioOutputButton()
+            }
         }
         .frame(maxWidth: .infinity, alignment: .center)
     }
@@ -314,6 +318,220 @@ struct FavoriteControlButton: View {
 
     private var iconColor: Color {
         musicManager.isFavoriteTrack ? .red : .primary
+    }
+}
+
+struct SpotifyAudioOutputButton: View {
+    @EnvironmentObject var vm: BoringViewModel
+    @ObservedObject private var musicManager = MusicManager.shared
+    @ObservedObject private var spotifyAuthManager = SpotifyAuthManager.shared
+    @State private var isPopoverPresented = false
+
+    var body: some View {
+        HoverButton(
+            icon: "airplayaudio",
+            iconColor: buttonColor,
+            scale: .medium
+        ) {
+            if spotifyAuthManager.authorizationState.isConnected {
+                MusicManager.shared.refreshSpotifyDevices()
+            }
+            isPopoverPresented.toggle()
+        }
+        .help(helpText)
+        .popover(isPresented: $isPopoverPresented, arrowEdge: .bottom) {
+            SpotifyAudioOutputPopover()
+        }
+        .onChange(of: isPopoverPresented) {
+            vm.isBatteryPopoverActive = isPopoverPresented
+        }
+        .onDisappear {
+            vm.isBatteryPopoverActive = false
+        }
+    }
+
+    private var buttonColor: Color {
+        switch spotifyAuthManager.authorizationState {
+        case .connected:
+            return .white
+        case .failed:
+            return .red.opacity(0.9)
+        case .waitingForCallback, .authorizing:
+            return .orange
+        case .unconfigured, .disconnected:
+            return .gray
+        }
+    }
+
+    private var helpText: String {
+        if let activeDevice = musicManager.spotifyDevices.first(where: { $0.isActive }) {
+            return "Spotify output: \(activeDevice.name)"
+        }
+
+        switch spotifyAuthManager.authorizationState {
+        case .connected:
+            return "Choose a Spotify output device"
+        case .failed(let message):
+            return message
+        case .waitingForCallback:
+            return "Finish Spotify sign-in in your browser"
+        case .authorizing:
+            return "Authorizing Spotify"
+        case .unconfigured:
+            return "Add a Spotify Client ID in Settings to enable output selection"
+        case .disconnected:
+            return "Connect Spotify to choose an output device"
+        }
+    }
+}
+
+struct SpotifyAudioOutputPopover: View {
+    @ObservedObject private var musicManager = MusicManager.shared
+    @ObservedObject private var spotifyAuthManager = SpotifyAuthManager.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            content
+
+            if let errorMessage = musicManager.spotifyDeviceErrorMessage, !errorMessage.isEmpty {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+    }
+
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Spotify Output")
+                    .font(.headline)
+
+                if let activeDevice = musicManager.spotifyDevices.first(where: { $0.isActive }) {
+                    Text(activeDevice.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Spotify Connect devices")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer()
+
+            if spotifyAuthManager.authorizationState.isConnected {
+                Button {
+                    MusicManager.shared.refreshSpotifyDevices()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.plain)
+                .help("Refresh Spotify devices")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch spotifyAuthManager.authorizationState {
+        case .unconfigured:
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Add a Spotify Client ID in Media settings before using the output picker.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Button("Open Media Settings") {
+                    SettingsWindowController.shared.showWindow()
+                }
+            }
+        case .disconnected, .failed:
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Connect Spotify to view and switch between Spotify Connect devices.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Button(spotifyAuthManager.authorizationState.isBusy ? "Connecting…" : "Connect Spotify") {
+                    MusicManager.shared.connectSpotifyAudioOutputs()
+                }
+                .disabled(!spotifyAuthManager.isClientConfigured || spotifyAuthManager.authorizationState.isBusy)
+
+                Button("Open Media Settings") {
+                    SettingsWindowController.shared.showWindow()
+                }
+                .buttonStyle(.plain)
+            }
+        case .waitingForCallback:
+            ProgressView("Finish Spotify sign-in in your browser")
+                .controlSize(.small)
+        case .authorizing:
+            ProgressView("Authorizing Spotify")
+                .controlSize(.small)
+        case .connected:
+            if musicManager.spotifyDevicesLoading && musicManager.spotifyDevices.isEmpty {
+                ProgressView("Loading Spotify devices")
+                    .controlSize(.small)
+            } else if musicManager.spotifyDevices.isEmpty {
+                Text("No Spotify Connect devices are currently available.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(musicManager.spotifyDevices) { device in
+                            spotifyDeviceRow(for: device)
+                        }
+                    }
+                }
+                .frame(maxHeight: 220)
+            }
+        }
+    }
+
+    private func spotifyDeviceRow(for device: SpotifyConnectDevice) -> some View {
+        Button {
+            MusicManager.shared.transferSpotifyPlayback(to: device)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: device.systemImageName)
+                    .frame(width: 18)
+                    .foregroundStyle(device.isActive ? Color.green : Color.primary)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.name)
+                        .lineLimit(1)
+                    Text(device.detailText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                if musicManager.spotifyDeviceTransferInProgressID == device.deviceID {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if device.isActive {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color(NSColor.controlBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(
+            !device.isControllable
+                || musicManager.spotifyDeviceTransferInProgressID != nil
+                || spotifyAuthManager.authorizationState.isBusy
+        )
+        .opacity(device.isControllable ? 1 : 0.55)
     }
 }
 

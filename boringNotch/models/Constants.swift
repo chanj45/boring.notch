@@ -178,6 +178,8 @@ extension Defaults.Keys {
     static let tileShowLabels = Key<Bool>("tileShowLabels", default: false)
     static let showCalendar = Key<Bool>("showCalendar", default: false)
     static let showTelegramTab = Key<Bool>("showTelegramTab", default: true)
+    static let showNotionCalendarTab = Key<Bool>("showNotionCalendarTab", default: true)
+    static let showTodoistTab = Key<Bool>("showTodoistTab", default: true)
     static let hideCompletedReminders = Key<Bool>("hideCompletedReminders", default: true)
     static let sliderColor = Key<SliderColorEnum>(
         "sliderUseAlbumArtColor",
@@ -253,6 +255,7 @@ extension Defaults.Keys {
     
     // MARK: Media Controller
     static let mediaController = Key<MediaControllerType>("mediaController", default: defaultMediaController)
+    static let spotifyClientID = Key<String>("spotifyClientID", default: "")
     
     // MARK: Advanced Settings
     static let useCustomAccentColor = Key<Bool>("useCustomAccentColor", default: false)

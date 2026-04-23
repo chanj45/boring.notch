@@ -196,15 +196,21 @@ class BoringViewModel: NSObject, ObservableObject {
             let baseY = frame.maxY - notchSize.height
             let baseX = frame.midX - notchSize.width / 2
             
-            return position.y >= baseY && position.x >= baseX && position.x <= baseX + notchSize.width
+            return position.y >= baseY
+                && position.y <= frame.maxY
+                && position.x >= baseX
+                && position.x <= baseX + notchSize.width
         }
         
         return false
     }
 
     func open() {
-        self.notchSize = getOpenNotchSize(for: coordinator.currentView)
-        self.notchState = .open
+        let targetSize = getOpenNotchSize(for: coordinator.currentView)
+        withAnimation(StandardAnimations.open) {
+            self.notchState = .open
+            self.notchSize = targetSize
+        }
         publishNotchFrameChange()
         
         // Force music information update when notch is opened
@@ -216,18 +222,21 @@ class BoringViewModel: NSObject, ObservableObject {
         if SharingStateManager.shared.preventNotchClose {
             return
         }
-        self.notchSize = getClosedNotchSize(screenUUID: self.screenUUID)
-        self.closedNotchSize = self.notchSize
-        self.notchState = .closed
-        self.isBatteryPopoverActive = false
+        let closedSize = getClosedNotchSize(screenUUID: self.screenUUID)
+        withAnimation(StandardAnimations.close) {
+            self.notchState = .closed
+            self.notchSize = closedSize
+            self.closedNotchSize = closedSize
+            self.isBatteryPopoverActive = false
+            self.edgeAutoOpenActive = false
+        }
         if self.coordinator.shouldShowSneakPeek(on: self.screenUUID) {
             self.coordinator.toggleSneakPeek(status: false, type: .music, targetScreenUUID: self.screenUUID)
         }
-        self.edgeAutoOpenActive = false
 
         // Set the current view to shelf if it contains files and the user enables openShelfByDefault
         // Otherwise, if the user has not enabled openLastShelfByDefault, set the view to home
-    if !ShelfStateViewModel.shared.isEmpty && Defaults[.openShelfByDefault] {
+        if !ShelfStateViewModel.shared.isEmpty && Defaults[.openShelfByDefault] {
             coordinator.currentView = .shelf
         } else if !coordinator.openLastTabByDefault {
             coordinator.currentView = .home

@@ -137,17 +137,22 @@ struct ContentView: View {
                             .padding(.horizontal, topCornerRadius)
                     }
                     .shadow(
-                        color: ((vm.notchState == .open || isHovering) && Defaults[.enableShadow])
+                        color: (vm.notchState == .open && Defaults[.enableShadow])
                             ? .black.opacity(0.7) : .clear, radius: 6
                     )
                     // Removed conditional bottom padding when using custom 0 notch to keep layout stable
                     .opacity((isNotchHeightZero && vm.notchState == .closed) ? 0.01 : 1)
                 
                 mainLayout
-                    .frame(height: vm.notchState == .open ? vm.notchSize.height : nil)
+                    .frame(
+                        height: vm.notchState == .open ? vm.notchSize.height : displayClosedNotchHeight,
+                        alignment: .top
+                    )
+                    .clipped(antialiased: true)
                     .conditionalModifier(true) { view in
                         return view
                             .animation(vm.notchState == .open ? StandardAnimations.open : StandardAnimations.close, value: vm.notchState)
+                            .animation(vm.notchState == .open ? StandardAnimations.open : StandardAnimations.close, value: vm.notchSize)
                             .animation(.smooth, value: gestureProgress)
                     }
                     .contentShape(Rectangle())
@@ -165,7 +170,7 @@ struct ContentView: View {
                     }
                     .conditionalModifier(Defaults[.closeGestureEnabled] && Defaults[.enableGestures]) { view in
                         view
-                            .panGesture(direction: .up) { translation, phase in
+                            .panGesture(direction: .up, ignoresScrollableContent: true) { translation, phase in
                                 handleUpGesture(translation: translation, phase: phase)
                             }
                     }
@@ -226,6 +231,7 @@ struct ContentView: View {
             }
         }
         .padding(.bottom, 8)
+        .frame(width: vm.notchSize.width, alignment: .top)
         .frame(maxWidth: maxWindowSize.width, maxHeight: maxWindowSize.height, alignment: .top)
         .ignoresSafeArea(.all)
         .compositingGroup()
@@ -387,6 +393,10 @@ struct ContentView: View {
                         ShelfView()
                     case .telegram:
                         TelegramTabView()
+                    case .notionCalendar:
+                        NotionCalendarTabView()
+                    case .todoist:
+                        TodoistTabView()
                     }
                 }
                 .transition(
@@ -593,6 +603,10 @@ struct ContentView: View {
                     withAnimation(animationSpring) {
                         self.isHovering = false
                     }
+
+                    if self.vm.notchState == .open && self.coordinator.currentViewRequiresOutsideClickToClose {
+                        return
+                    }
                     
                     if self.vm.notchState == .open && !self.vm.isBatteryPopoverActive && !SharingStateManager.shared.preventNotchClose {
                         self.vm.close()
@@ -629,6 +643,24 @@ struct ContentView: View {
 
     private func handleUpGesture(translation: CGFloat, phase: NSEvent.Phase) {
         guard vm.notchState == .open && !vm.isHoveringCalendar else { return }
+
+        if coordinator.currentViewRequiresOutsideClickToClose && coordinator.pointerOverEmbeddedWebContent {
+            if phase == .ended {
+                withAnimation(animationSpring) {
+                    gestureProgress = .zero
+                }
+            }
+            return
+        }
+
+        if coordinator.currentViewUsesEmbeddedScrollableContent && coordinator.scrollableContentInteractionActive {
+            if phase == .ended {
+                withAnimation(animationSpring) {
+                    gestureProgress = .zero
+                }
+            }
+            return
+        }
 
         withAnimation(animationSpring) {
             gestureProgress = (translation / Defaults[.gestureSensitivity]) * -20
