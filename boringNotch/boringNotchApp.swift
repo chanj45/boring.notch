@@ -9,6 +9,7 @@ import AVFoundation
 import Combine
 import Defaults
 import KeyboardShortcuts
+import LaunchAtLogin
 import Sparkle
 import SwiftUI
 
@@ -50,6 +51,7 @@ struct DynamicNotchApp: App {
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate {
+    private let launchAtLoginInitializationKey = "NotchCentralLaunchAtLoginInitialized"
     var statusItem: NSStatusItem?
     var windows: [String: NSWindow] = [:] // UUID -> NSWindow
     var viewModels: [String: BoringViewModel] = [:] // UUID -> BoringViewModel
@@ -320,6 +322,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        configureLaunchAtLoginIfNeeded()
 
         NotificationCenter.default.addObserver(
             self,
@@ -511,6 +514,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // make sure OSD subsystems are in the right state now that initial
         // notch windows have been created/cleaned up
         coordinator.applyOSDSources()
+    }
+
+    private func configureLaunchAtLoginIfNeeded() {
+        let defaults = UserDefaults.standard
+
+        guard defaults.object(forKey: launchAtLoginInitializationKey) == nil else { return }
+
+        LaunchAtLogin.isEnabled = true
+        defaults.set(true, forKey: launchAtLoginInitializationKey)
     }
 
     private func setupOutsideClickMonitor() {
