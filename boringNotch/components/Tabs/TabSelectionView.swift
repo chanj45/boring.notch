@@ -20,6 +20,7 @@ struct TabModel: Identifiable {
 struct TabSelectionView: View {
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @ObservedObject private var shelfState = ShelfStateViewModel.shared
+    @ObservedObject private var telegramStore = TelegramWebViewStore.shared
     @Default(.showTelegramTab) private var showTelegramTab
     @Default(.showNotionCalendarTab) private var showNotionCalendarTab
     @Default(.showTodoistTab) private var showTodoistTab
@@ -50,10 +51,15 @@ struct TabSelectionView: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(tabs) { tab in
-                    TabButton(label: tab.label, icon: tab.icon, selected: coordinator.currentView == tab.view) {
-                        withAnimation(.smooth) {
-                            coordinator.currentView = tab.view
-                        }
+                    TabButton(
+                        label: tab.label,
+                        icon: tab.icon,
+                        selected: coordinator.currentView == tab.view,
+                        showsBadge: showsBadge(for: tab.view)
+                    ) {
+                        select(tab.view)
+                    } onBadgeClick: {
+                        openBadgeTarget(for: tab.view)
                     }
                     .frame(height: 26)
                     .foregroundStyle(tab.view == coordinator.currentView ? .white : .gray)
@@ -99,6 +105,156 @@ struct TabSelectionView: View {
             coordinator.currentView = .home
         }
     }
+
+    private func showsBadge(for view: NotchViews) -> Bool {
+        switch view {
+        case .telegram:
+            return telegramStore.hasUnreadNotification
+        default:
+            return false
+        }
+    }
+
+    private func select(_ view: NotchViews) {
+        withAnimation(.smooth) {
+            coordinator.currentView = view
+        }
+    }
+
+    private func openBadgeTarget(for view: NotchViews) {
+        select(view)
+
+        switch view {
+        case .telegram:
+            telegramStore.openNotificationTarget()
+        default:
+            break
+        }
+    }
+}
+
+private enum MessagingUnreadDetector {
+    static func hasUnreadTitle(_ title: String?) -> Bool {
+        guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty
+        else {
+            return false
+        }
+
+        if title.range(of: #"^\(\d+\)"#, options: .regularExpression) != nil {
+            return true
+        }
+
+        if title.hasPrefix("*") || title.hasPrefix("•") {
+            return true
+        }
+
+        return title.localizedCaseInsensitiveContains("unread")
+    }
+
+    static func detect(in webView: WKWebView, completion: @escaping @MainActor (Bool) -> Void) {
+        let titleHasUnread = hasUnreadTitle(webView.title)
+        webView.evaluateJavaScript(unreadProbeScript) { result, _ in
+            let domHasUnread = (result as? Bool) ?? false
+            Task { @MainActor in
+                completion(titleHasUnread || domHasUnread)
+            }
+        }
+    }
+
+    static func openFirstUnread(in webView: WKWebView) {
+        webView.evaluateJavaScript(openFirstUnreadScript, completionHandler: nil)
+    }
+
+    private static let unreadProbeScript = """
+        (() => {
+            const visible = (element) => {
+                if (!element) return false;
+                const style = window.getComputedStyle(element);
+                const rect = element.getBoundingClientRect();
+                return style.display !== "none"
+                    && style.visibility !== "hidden"
+                    && Number(style.opacity || 1) > 0
+                    && rect.width > 0
+                    && rect.height > 0;
+            };
+
+            const selectors = [
+                "[aria-label*='unread' i]",
+                "[title*='unread' i]",
+                "[class*='unread' i]",
+                "[class*='badge' i]",
+                "[class*='Badge' i]",
+                "[class*='counter' i]"
+            ];
+
+            for (const selector of selectors) {
+                for (const element of document.querySelectorAll(selector)) {
+                    if (!visible(element)) continue;
+                    const label = [
+                        element.getAttribute("aria-label"),
+                        element.getAttribute("title"),
+                        element.textContent,
+                        element.className
+                    ].filter(Boolean).join(" ").toLowerCase();
+
+                    if (/unread|badge|counter|\\d/.test(label)) {
+                        return true;
+                    }
+                }
+            }
+
+            const bodyText = document.body?.innerText || "";
+            if (/archived chats\\s+\\d+/i.test(bodyText) || /unread\\s+\\d+/i.test(bodyText)) {
+                return true;
+            }
+
+            return false;
+        })();
+        """
+
+    private static let openFirstUnreadScript = """
+        (() => {
+            const visible = (element) => {
+                if (!element) return false;
+                const style = window.getComputedStyle(element);
+                const rect = element.getBoundingClientRect();
+                return style.display !== "none"
+                    && style.visibility !== "hidden"
+                    && Number(style.opacity || 1) > 0
+                    && rect.width > 0
+                    && rect.height > 0;
+            };
+
+            const selectors = [
+                "[aria-label*='unread' i]",
+                "[title*='unread' i]",
+                "[class*='unread' i]",
+                "[class*='badge' i]",
+                "[class*='Badge' i]",
+                "[class*='counter' i]"
+            ];
+
+            for (const selector of selectors) {
+                for (const element of document.querySelectorAll(selector)) {
+                    if (!visible(element)) continue;
+                    const target = element.closest("a, button, [role='button'], .ListItem, .chat-list-item") || element;
+                    target.click();
+                    return true;
+                }
+            }
+
+            for (const element of document.querySelectorAll("a, button, [role='button'], .ListItem, .chat-list-item")) {
+                if (!visible(element)) continue;
+                if (/archived chats\\s+\\d+|unread\\s+\\d+/i.test(element.innerText || "")) {
+                    element.click();
+                    return true;
+                }
+            }
+
+            return false;
+        })();
+        """
 }
 
 @MainActor
@@ -108,9 +264,12 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
     @Published private(set) var isLoading = false
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
+    @Published private(set) var hasUnreadNotification = false
 
     let webView: WKWebView
     private let homeURL = URL(string: "https://web.telegram.org/a/")!
+    private var titleObservation: NSKeyValueObservation?
+    private var unreadRefreshTask: Task<Void, Never>?
 
     private override init() {
         let configuration = WKWebViewConfiguration()
@@ -123,12 +282,15 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
         webView.navigationDelegate = self
         webView.allowsMagnification = true
         webView.setValue(false, forKey: "drawsBackground")
+        observeTitleChanges()
         loadHomeIfNeeded()
     }
 
     func loadHomeIfNeeded() {
-        guard webView.url == nil else { return }
-        webView.load(URLRequest(url: homeURL))
+        if webView.url == nil {
+            webView.load(URLRequest(url: homeURL))
+        }
+        scheduleUnreadRefresh()
     }
 
     func reload() {
@@ -170,6 +332,16 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
         NSWorkspace.shared.open(homeURL)
     }
 
+    func openNotificationTarget() {
+        loadHomeIfNeeded()
+        MessagingUnreadDetector.openFirstUnread(in: webView)
+        updateUnreadState()
+    }
+
+    func refreshUnreadState() {
+        loadHomeIfNeeded()
+    }
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
         isLoading = true
         updateNavigationState(for: webView)
@@ -178,6 +350,7 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
     func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
         isLoading = false
         updateNavigationState(for: webView)
+        scheduleUnreadRefresh()
     }
 
     func webView(_ webView: WKWebView, didFail _: WKNavigation!, withError _: Error) {
@@ -193,6 +366,34 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
     private func updateNavigationState(for webView: WKWebView) {
         canGoBack = webView.canGoBack
         canGoForward = webView.canGoForward
+        updateUnreadState()
+    }
+
+    private func observeTitleChanges() {
+        titleObservation = webView.observe(\.title, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.scheduleUnreadRefresh()
+            }
+        }
+    }
+
+    private func scheduleUnreadRefresh() {
+        unreadRefreshTask?.cancel()
+        unreadRefreshTask = Task { @MainActor in
+            for delay in [0, 500, 1_500, 3_000] {
+                if delay > 0 {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                }
+                guard !Task.isCancelled else { return }
+                updateUnreadState()
+            }
+        }
+    }
+
+    private func updateUnreadState() {
+        MessagingUnreadDetector.detect(in: webView) { [weak self] hasUnread in
+            self?.hasUnreadNotification = hasUnread
+        }
     }
 
     private func deepLinkURL(for url: URL) -> URL? {

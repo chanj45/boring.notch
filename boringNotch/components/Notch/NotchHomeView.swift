@@ -210,6 +210,8 @@ struct MusicControlsView: View {
             }
 
             if musicManager.supportsSpotifyAudioOutputSelection {
+                SpotifyAppVolumeControlView()
+
                 SpotifyAudioOutputButton()
             }
         }
@@ -318,6 +320,22 @@ struct FavoriteControlButton: View {
 
     private var iconColor: Color {
         musicManager.isFavoriteTrack ? .red : .primary
+    }
+}
+
+struct SpotifyAppVolumeControlView: View {
+    @ObservedObject private var musicManager = MusicManager.shared
+
+    var body: some View {
+        VolumeControlView(
+            iconColor: .green,
+            sliderWidth: 54,
+            isSliderAlwaysVisible: true,
+            helpText: musicManager.volumeControlSupported
+                ? "Spotify volume"
+                : "Spotify volume unavailable"
+        )
+        .opacity(musicManager.volumeControlSupported ? 1 : 0.45)
     }
 }
 
@@ -546,11 +564,27 @@ private extension Array where Element == MusicControlButton {
 
 struct VolumeControlView: View {
     @ObservedObject var musicManager = MusicManager.shared
+    let iconColor: Color
+    let sliderWidth: CGFloat
+    let isSliderAlwaysVisible: Bool
+    let helpText: String?
     @State private var volumeSliderValue: Double = 0.5
     @State private var dragging: Bool = false
     @State private var showVolumeSlider: Bool = false
     @State private var lastVolumeUpdateTime: Date = Date.distantPast
     private let volumeUpdateThrottle: TimeInterval = 0.1
+
+    init(
+        iconColor: Color = .white,
+        sliderWidth: CGFloat = 48,
+        isSliderAlwaysVisible: Bool = false,
+        helpText: String? = nil
+    ) {
+        self.iconColor = iconColor
+        self.sliderWidth = sliderWidth
+        self.isSliderAlwaysVisible = isSliderAlwaysVisible
+        self.helpText = helpText
+    }
     
     var body: some View {
         HStack(spacing: 4) {
@@ -563,13 +597,14 @@ struct VolumeControlView: View {
             }) {
                 Image(systemName: musicManager.volumeControlSupported ? AudioOutputRouteResolver.shared.volumeSymbol(for: CGFloat(volumeSliderValue)) : "speaker.slash")
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(musicManager.volumeControlSupported ? .white : .gray)
+                    .foregroundColor(musicManager.volumeControlSupported ? iconColor : .gray)
             }
             .buttonStyle(PlainButtonStyle())
             .disabled(!musicManager.volumeControlSupported)
             .frame(width: 24)
+            .help(helpText ?? (musicManager.volumeControlSupported ? "Volume" : "Volume unavailable"))
 
-            if showVolumeSlider && musicManager.volumeControlSupported {
+            if shouldShowSlider {
                 CustomSlider(
                     value: $volumeSliderValue,
                     range: 0.0...1.0,
@@ -587,7 +622,7 @@ struct VolumeControlView: View {
                         }
                     }
                 )
-                .frame(width: 48, height: 8)
+                .frame(width: sliderWidth, height: 8)
                 .transition(.scale.combined(with: .opacity))
             }
         }
@@ -604,16 +639,28 @@ struct VolumeControlView: View {
                 }
             }
         }
-        .onChange(of: showVolumeSlider) { _, isShowing in
+        .onChange(of: shouldShowSlider) { _, isShowing in
             if isShowing {
-                // Sync volume from app when slider appears
-                Task {
-                    await MusicManager.shared.syncVolumeFromActiveApp()
-                }
+                syncVolumeFromActiveApp()
+            }
+        }
+        .onAppear {
+            if shouldShowSlider {
+                syncVolumeFromActiveApp()
             }
         }
         .onDisappear {
             // volumeUpdateTask?.cancel() // No longer needed
+        }
+    }
+
+    private var shouldShowSlider: Bool {
+        musicManager.volumeControlSupported && (isSliderAlwaysVisible || showVolumeSlider)
+    }
+
+    private func syncVolumeFromActiveApp() {
+        Task {
+            await MusicManager.shared.syncVolumeFromActiveApp()
         }
     }
 }

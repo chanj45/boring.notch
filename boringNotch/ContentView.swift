@@ -23,6 +23,7 @@ struct ContentView: View {
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var brightnessManager = BrightnessManager.shared
     @ObservedObject var volumeManager = VolumeManager.shared
+    @ObservedObject private var telegramStore = TelegramWebViewStore.shared
     @State private var hoverTask: Task<Void, Never>?
     @State private var isHovering: Bool = false
     @State private var anyDropDebounceTask: Task<Void, Never>?
@@ -83,7 +84,7 @@ struct ContentView: View {
     }
 
     private var computedChinWidth: CGFloat {
-        var chinWidth: CGFloat = vm.closedNotchSize.width
+        var chinWidth: CGFloat = displayNotchWidth
 
         if coordinator.expandingView.type == .battery && coordinator.expandingView.show
             && vm.notchState == .closed && Defaults[.showPowerStatusNotifications]
@@ -104,11 +105,58 @@ struct ContentView: View {
         return chinWidth
     }
 
+    private var displayNotchWidth: CGFloat {
+        guard vm.notchState == .closed else { return vm.notchSize.width }
+        return max(vm.notchSize.width, collapsedClosedNotchWidth)
+    }
+
     // If the closed notch height is 0 (any display/setting), display a 10pt nearly-invisible notch
     // instead of fully hiding it. This preserves layout while avoiding visual artifacts.
     private var isNotchHeightZero: Bool { vm.effectiveClosedNotchHeight == 0 }
 
-    private var displayClosedNotchHeight: CGFloat { isNotchHeightZero ? 10 : vm.effectiveClosedNotchHeight }
+    private var hasCollapsedMessagingNotification: Bool {
+        telegramStore.hasUnreadNotification
+    }
+
+    private var displayClosedNotchHeight: CGFloat {
+        let baseHeight = isNotchHeightZero ? 10 : vm.effectiveClosedNotchHeight
+        guard hasCollapsedMessagingNotification, !vm.hasNotch else { return baseHeight }
+        return max(baseHeight, getRealNotchHeight())
+    }
+
+    private var collapsedMessagingIconSize: CGFloat {
+        max(14, displayClosedNotchHeight - 16)
+    }
+
+    private var collapsedRightActivityWidth: CGFloat {
+        let spectrogramWidth: CGFloat = hasCollapsedMusicActivity ? 16 : 0
+        let spotifyVolumeWidth: CGFloat = hasCollapsedMusicActivity && musicManager.supportsSpotifyAudioOutputSelection ? 62 : 0
+        let notificationWidth: CGFloat = hasCollapsedMessagingNotification ? collapsedMessagingIconSize + 8 : 0
+        let spacing: CGFloat = hasCollapsedMessagingNotification ? 8 : 0
+
+        return max(
+            0,
+            notificationWidth + spotifyVolumeWidth + spectrogramWidth + spacing + gestureProgress / 2
+        )
+    }
+
+    private var hasCollapsedMusicActivity: Bool {
+        (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
+            && vm.notchState == .closed
+            && (musicManager.isPlaying || !musicManager.isPlayerIdle)
+            && coordinator.musicLiveActivityEnabled
+            && !vm.hideOnClosed
+    }
+
+    private var collapsedLeftActivityWidth: CGFloat {
+        guard hasCollapsedMusicActivity else { return 0 }
+        return max(0, displayClosedNotchHeight - 12)
+    }
+
+    private var collapsedClosedNotchWidth: CGFloat {
+        guard hasCollapsedMessagingNotification else { return vm.notchSize.width }
+        return vm.closedNotchSize.width + collapsedLeftActivityWidth + collapsedRightActivityWidth + 20
+    }
 
     var body: some View {
         // Calculate scale based on gesture progress only
@@ -231,7 +279,7 @@ struct ContentView: View {
             }
         }
         .padding(.bottom, 8)
-        .frame(width: vm.notchSize.width, alignment: .top)
+        .frame(width: displayNotchWidth, alignment: .top)
         .frame(maxWidth: maxWindowSize.width, maxHeight: maxWindowSize.height, alignment: .top)
         .ignoresSafeArea(.all)
         .compositingGroup()
@@ -244,6 +292,14 @@ struct ContentView: View {
         .background(dragDetector)
         .preferredColorScheme(.dark)
         .environmentObject(vm)
+        .onAppear {
+            telegramStore.refreshUnreadState()
+        }
+        .onChange(of: vm.notchState) { _, newState in
+            if newState == .closed {
+                telegramStore.refreshUnreadState()
+            }
+        }
         .onChange(of: vm.anyDropZoneTargeting) { _, isTargeted in
             anyDropDebounceTask?.cancel()
 
@@ -324,8 +380,11 @@ struct ContentView: View {
                               gestureProgress: $gestureProgress
                           )
                               .transition(.opacity)
-                      } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music) && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed {
+                      } else if hasCollapsedMusicActivity {
                           MusicLiveActivity()
+                              .frame(alignment: .center)
+                      } else if hasCollapsedMessagingNotification && vm.notchState == .closed && !vm.hideOnClosed {
+                          CollapsedNotificationActivity()
                               .frame(alignment: .center)
                       } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {
                           BoringFaceAnimation()
@@ -506,7 +565,22 @@ struct ContentView: View {
                             + -cornerRadiusInsets.closed.top
                 )
 
-            HStack {
+            HStack(spacing: 8) {
+                if hasCollapsedMessagingNotification {
+                    CollapsedMessagingNotificationIcon()
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
+
+                if musicManager.supportsSpotifyAudioOutputSelection {
+                    VolumeControlView(
+                        iconColor: .green,
+                        sliderWidth: 42,
+                        helpText: "Spotify volume"
+                    )
+                    .scaleEffect(0.82)
+                    .frame(width: 62, height: 18)
+                }
+
                 AudioSpectrumView(
                     isPlaying: musicManager.isPlaying,
                     tintColor: Defaults[.coloredSpectrogram]
@@ -516,11 +590,7 @@ struct ContentView: View {
                 .frame(width: 16, height: 12)
             }
             .frame(
-                width: max(
-                    0,
-                    displayClosedNotchHeight - 12
-                        + gestureProgress / 2
-                ),
+                width: collapsedRightActivityWidth,
                 height: max(
                     0,
                     displayClosedNotchHeight - 12
@@ -532,6 +602,56 @@ struct ContentView: View {
             height: displayClosedNotchHeight,
             alignment: .center
         )
+    }
+
+    func CollapsedNotificationActivity() -> some View {
+        HStack(spacing: 0) {
+            Rectangle()
+                .fill(.black)
+                .frame(
+                    width: vm.closedNotchSize.width
+                        + -cornerRadiusInsets.closed.top
+                )
+
+            HStack {
+                CollapsedMessagingNotificationIcon()
+            }
+            .frame(
+                width: collapsedRightActivityWidth,
+                height: max(0, displayClosedNotchHeight - 12),
+                alignment: .center
+            )
+        }
+        .frame(
+            height: displayClosedNotchHeight,
+            alignment: .center
+        )
+    }
+
+    @ViewBuilder
+    private func CollapsedMessagingNotificationIcon() -> some View {
+        ZStack(alignment: .topTrailing) {
+            AppIcon(for: "ru.keepcoder.Telegram")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: collapsedMessagingIconSize, height: collapsedMessagingIconSize)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+
+            Circle()
+                .fill(Color.red)
+                .frame(width: 6, height: 6)
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.black, lineWidth: 1.25)
+                }
+                .offset(x: 1, y: -1)
+        }
+        .help("Open latest Telegram activity")
+        .onTapGesture {
+            coordinator.currentView = .telegram
+            telegramStore.openNotificationTarget()
+            doOpen()
+        }
     }
 
     @ViewBuilder
