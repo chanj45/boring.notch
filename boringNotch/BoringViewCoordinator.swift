@@ -73,7 +73,7 @@ class BoringViewCoordinator: ObservableObject {
         }
     }
 
-    @AppStorage("openLastTabByDefault") var openLastTabByDefault: Bool = false {
+    @AppStorage("openLastTabByDefault") var openLastTabByDefault: Bool = true {
         didSet {
             if openLastTabByDefault {
                 alwaysShowTabs = true
@@ -97,9 +97,12 @@ class BoringViewCoordinator: ObservableObject {
     @Published var selectedScreenUUID: String = NSScreen.main?.displayUUID ?? ""
 
     @Published var optionKeyPressed: Bool = true
+    @Published private(set) var pointerOverEmbeddedWebContent: Bool = false
+    @Published private(set) var scrollableContentInteractionActive: Bool = false
     private var accessibilityObserver: Any?
     private var osdReplacementCancellable: AnyCancellable?
     private var osdSourceCancellables: [AnyCancellable] = []
+    private var scrollableContentInteractionTask: Task<Void, Never>?
 
     private init() {
         // Perform migration from name-based to UUID-based storage
@@ -171,6 +174,33 @@ class BoringViewCoordinator: ObservableObject {
             }
             self.applyOSDSources()
         }
+    }
+
+    func registerScrollableContentInteraction(duration: Duration = .milliseconds(350)) {
+        scrollableContentInteractionActive = true
+        scrollableContentInteractionTask?.cancel()
+        scrollableContentInteractionTask = Task { @MainActor in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            self.scrollableContentInteractionActive = false
+        }
+    }
+
+    func setPointerOverEmbeddedWebContent(_ isHovering: Bool) {
+        pointerOverEmbeddedWebContent = isHovering
+    }
+
+    var currentViewUsesEmbeddedScrollableContent: Bool {
+        switch currentView {
+        case .telegram, .notionCalendar, .todoist:
+            return true
+        case .home, .shelf:
+            return false
+        }
+    }
+
+    var currentViewRequiresOutsideClickToClose: Bool {
+        currentViewUsesEmbeddedScrollableContent
     }
     
     @objc func sneakPeekEvent(_ notification: Notification) {

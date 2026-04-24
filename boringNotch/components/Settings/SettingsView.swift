@@ -5,6 +5,8 @@
 //  Created by Richard Kunkli on 07/08/2024.
 //
 
+import AppKit
+import Defaults
 import Sparkle
 import SwiftUI
 import SwiftUIIntrospect
@@ -27,6 +29,15 @@ struct SettingsView: View {
                 }
                 NavigationLink(value: "Appearance") {
                     Label("Appearance", systemImage: "eye")
+                }
+                NavigationLink(value: "Telegram") {
+                    Label("Telegram", systemImage: "paperplane.fill")
+                }
+                NavigationLink(value: "Notion") {
+                    Label("Notion", systemImage: "calendar")
+                }
+                NavigationLink(value: "Todoist") {
+                    Label("Todoist", systemImage: "checkmark.circle.fill")
                 }
                 NavigationLink(value: "Media") {
                     Label("Media", systemImage: "play.laptopcomputer")
@@ -67,6 +78,12 @@ struct SettingsView: View {
                     GeneralSettings()
                 case "Appearance":
                     Appearance()
+                case "Telegram":
+                    TelegramSettings()
+                case "Notion":
+                    NotionTabSettings()
+                case "Todoist":
+                    TodoistSettings()
                 case "Media":
                     Media()
                 case "Calendar":
@@ -116,5 +133,84 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .accentColorChanged)) { _ in
             accentColorUpdateTrigger = UUID()
         }
+    }
+}
+
+struct TelegramSettings: View {
+    @Default(.showTelegramTab) private var showTelegramTab
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show Telegram tab", isOn: $showTelegramTab)
+            } header: {
+                Text("Availability")
+            }
+
+            Section {
+                LabeledContent("In-notch mode", value: "Embedded Telegram Web")
+                LabeledContent("Pop-out behavior", value: "Best-effort native Telegram handoff")
+                Text("The Telegram tab keeps its embedded scroll and hover behavior, and the pop-out button prefers the native Telegram app when it can resolve the current chat.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Behavior")
+            }
+        }
+        .accentColor(.effectiveAccent)
+        .navigationTitle("Telegram")
+    }
+}
+
+struct NotionTabSettings: View {
+    @Default(.showNotionCalendarTab) private var showNotionCalendarTab
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show Notion Calendar tab", isOn: $showNotionCalendarTab)
+            } header: {
+                Text("Availability")
+            }
+
+            Section {
+                LabeledContent("In-notch mode", value: "Embedded Notion Calendar web app")
+                LabeledContent("Sign-in path", value: "Use the embedded view or hand off to Chrome")
+                LabeledContent("Native handoff", value: "Open the installed Notion Calendar app")
+                Text("The Notion tab no longer uses live screen capture. If your SSO provider blocks embedded browser login, use the Chrome or native-app handoff from the tab header.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Behavior")
+            }
+        }
+        .accentColor(.effectiveAccent)
+        .navigationTitle("Notion")
+    }
+}
+
+struct TodoistSettings: View {
+    @Default(.showTodoistTab) private var showTodoistTab
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show Todoist tab", isOn: $showTodoistTab)
+            } header: {
+                Text("Availability")
+            }
+
+            Section {
+                LabeledContent("In-notch mode", value: "Embedded Todoist web app")
+                LabeledContent("Pop-out behavior", value: "Focus matching Chrome tab first")
+                Text("The Todoist pop-out button tries to bring an existing Todoist tab in Chrome to the front before opening a new one.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Behavior")
+            }
+        }
+        .accentColor(.effectiveAccent)
+        .navigationTitle("Todoist")
     }
 }

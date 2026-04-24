@@ -11,7 +11,9 @@ import SwiftUI
 struct Media: View {
     @Default(.waitInterval) var waitInterval
     @Default(.mediaController) var mediaController
+    @Default(.spotifyClientID) private var spotifyClientID
     @ObservedObject var coordinator = BoringViewCoordinator.shared
+    @ObservedObject private var spotifyAuthManager = SpotifyAuthManager.shared
     @Default(.hideNotchOption) var hideNotchOption
     @Default(.enableSneakPeek) private var enableSneakPeek
     @Default(.sneakPeekStyles) var sneakPeekStyles
@@ -54,6 +56,10 @@ struct Media: View {
                     .foregroundStyle(.secondary)
                     .font(.caption)
                 }
+            }
+
+            if mediaController == .spotify {
+                spotifyConnectSection
             }
             
             Section {
@@ -112,6 +118,56 @@ struct Media: View {
         }
         .accentColor(.effectiveAccent)
         .navigationTitle("Media")
+        .onAppear {
+            spotifyAuthManager.refreshConfigurationState()
+        }
+        .onChange(of: spotifyClientID) { _, _ in
+            spotifyAuthManager.refreshConfigurationState()
+        }
+    }
+
+    private var spotifyConnectSection: some View {
+        Section {
+            TextField("Spotify Client ID", text: $spotifyClientID)
+                .textFieldStyle(.roundedBorder)
+
+            HStack {
+                Text("Status")
+                Spacer()
+                Text(spotifyAuthManager.authorizationState.statusLabel)
+                    .foregroundStyle(statusColor(for: spotifyAuthManager.authorizationState))
+            }
+
+            HStack {
+                if spotifyAuthManager.authorizationState.isConnected {
+                    Button("Refresh Devices") {
+                        MusicManager.shared.refreshSpotifyDevices()
+                    }
+
+                    Button("Disconnect") {
+                        MusicManager.shared.disconnectSpotifyAudioOutputs()
+                    }
+                } else {
+                    Button(spotifyAuthManager.authorizationState.isBusy ? "Connecting…" : "Connect Spotify") {
+                        MusicManager.shared.connectSpotifyAudioOutputs()
+                    }
+                    .disabled(!spotifyAuthManager.isClientConfigured || spotifyAuthManager.authorizationState.isBusy)
+                }
+            }
+        } header: {
+            Text("Spotify Connect")
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("This powers the notch output picker for Spotify devices.")
+                Text("Create a Spotify app, paste its Client ID here, and register the redirect URI `boringnotch://spotify-auth` in the Spotify developer dashboard.")
+                Link(
+                    "Open Spotify Developer Dashboard",
+                    destination: URL(string: "https://developer.spotify.com/dashboard")!
+                )
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
     }
 
     // Only show controller options that are available on this macOS version
@@ -120,6 +176,19 @@ struct Media: View {
             return MediaControllerType.allCases.filter { $0 != .nowPlaying }
         } else {
             return MediaControllerType.allCases
+        }
+    }
+
+    private func statusColor(for state: SpotifyAuthorizationState) -> Color {
+        switch state {
+        case .connected:
+            return .green
+        case .failed:
+            return .red
+        case .waitingForCallback, .authorizing:
+            return .orange
+        case .unconfigured, .disconnected:
+            return .secondary
         }
     }
 }

@@ -14,10 +14,14 @@ let batterySneakSize: CGSize = .init(width: 160, height: 1)
 
 let shadowPadding: CGFloat = 20
 let openNotchSize: CGSize = .init(width: 640, height: 190)
-let telegramOpenNotchSize: CGSize = .init(width: 700, height: 430)
+let secondaryExpandedNotchWidth: CGFloat = 700
+let secondaryExpandedNotchHeight: CGFloat = 608
+let telegramOpenNotchSize: CGSize = .init(width: secondaryExpandedNotchWidth, height: secondaryExpandedNotchHeight * 1.25)
+let notionCalendarOpenNotchSize: CGSize = .init(width: secondaryExpandedNotchWidth, height: secondaryExpandedNotchHeight)
+let todoistOpenNotchSize: CGSize = .init(width: secondaryExpandedNotchWidth, height: secondaryExpandedNotchHeight)
 let maxOpenNotchSize: CGSize = .init(
-    width: max(openNotchSize.width, telegramOpenNotchSize.width),
-    height: max(openNotchSize.height, telegramOpenNotchSize.height)
+    width: max(openNotchSize.width, max(telegramOpenNotchSize.width, max(notionCalendarOpenNotchSize.width, todoistOpenNotchSize.width))),
+    height: max(openNotchSize.height, max(telegramOpenNotchSize.height, max(notionCalendarOpenNotchSize.height, todoistOpenNotchSize.height)))
 )
 let maxWindowSize: CGSize = .init(width: maxOpenNotchSize.width, height: maxOpenNotchSize.height + shadowPadding)
 let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 24), closed: (top: 6, bottom: 14))
@@ -26,6 +30,10 @@ func getOpenNotchSize(for view: NotchViews) -> CGSize {
     switch view {
     case .telegram:
         telegramOpenNotchSize
+    case .notionCalendar:
+        notionCalendarOpenNotchSize
+    case .todoist:
+        todoistOpenNotchSize
     case .home, .shelf:
         openNotchSize
     }

@@ -14,6 +14,41 @@ struct BoringHeader: View {
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @StateObject var tvm = ShelfStateViewModel.shared
     @Default(.showTelegramTab) private var showTelegramTab
+    @Default(.showNotionCalendarTab) private var showNotionCalendarTab
+    @Default(.showTodoistTab) private var showTodoistTab
+
+    private var hasHeaderControls: Bool {
+        Defaults[.showMirror] || Defaults[.settingsIconInNotch] || Defaults[.showBatteryIndicator]
+    }
+
+    private var trailingControlsWidth: CGFloat {
+        var width: CGFloat = 0
+
+        if Defaults[.showMirror] {
+            width += 30
+        }
+        if Defaults[.settingsIconInNotch] {
+            width += 30
+        }
+        if Defaults[.showBatteryIndicator] {
+            width += 30
+        }
+
+        if width > 0 {
+            width += max(0, CGFloat(numberOfVisibleControls - 1) * 4)
+        }
+
+        return width
+    }
+
+    private var numberOfVisibleControls: Int {
+        [
+            Defaults[.showMirror],
+            Defaults[.settingsIconInNotch],
+            Defaults[.showBatteryIndicator],
+        ].filter { $0 }.count
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             HStack {
@@ -26,16 +61,19 @@ struct BoringHeader: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(vm.notchState == .closed ? 0 : 1)
             .blur(radius: vm.notchState == .closed ? 20 : 0)
-            .zIndex(2)
+                    .zIndex(2)
 
-            if vm.notchState == .open {
-                Rectangle()
-                    .fill(NSScreen.screen(withUUID: coordinator.selectedScreenUUID)?.safeAreaInsets.top ?? 0 > 0 ? .black : .clear)
-                    .frame(width: vm.closedNotchSize.width)
-                    .mask {
-                        NotchShape()
-                    }
+            Group {
+                if vm.notchState == .open {
+                    Rectangle()
+                        .fill(NSScreen.screen(withUUID: coordinator.selectedScreenUUID)?.safeAreaInsets.top ?? 0 > 0 ? .black : .clear)
+                        .frame(width: vm.closedNotchSize.width)
+                        .mask {
+                            NotchShape()
+                        }
+                }
             }
+            .frame(width: vm.closedNotchSize.width)
 
             HStack(spacing: 4) {
                 if vm.notchState == .open {
@@ -99,7 +137,7 @@ struct BoringHeader: View {
                 }
             }
             .font(.system(.headline, design: .rounded))
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(width: hasHeaderControls ? trailingControlsWidth : 0, alignment: .trailing)
             .opacity(vm.notchState == .closed ? 0 : 1)
             .blur(radius: vm.notchState == .closed ? 20 : 0)
             .zIndex(2)
@@ -110,7 +148,7 @@ struct BoringHeader: View {
 
     private var shouldShowTabBar: Bool {
         let shouldShowShelfTab = Defaults[.boringShelf] && (!tvm.isEmpty || coordinator.alwaysShowTabs)
-        return shouldShowShelfTab || showTelegramTab
+        return shouldShowShelfTab || showTelegramTab || showNotionCalendarTab || showTodoistTab
     }
 
     func isOSDType(_ type: SneakContentType) -> Bool {

@@ -49,6 +49,11 @@ class MusicManager: ObservableObject {
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @Published var usingAppIconForArtwork: Bool = false
     @Published var canFavoriteTrack: Bool = false
+    @Published var supportsSpotifyAudioOutputSelection: Bool = false
+    @Published var spotifyDevices: [SpotifyConnectDevice] = []
+    @Published var spotifyDevicesLoading: Bool = false
+    @Published var spotifyDeviceTransferInProgressID: String?
+    @Published var spotifyDeviceErrorMessage: String?
     
     // Lyrics are now managed by LyricsService
     var lyricsService: LyricsService { LyricsService.shared }
@@ -93,6 +98,25 @@ class MusicManager: ObservableObject {
             // Initialize the active controller after deprecation check
             self.setActiveControllerBasedOnPreference()
         }
+
+        SpotifyAuthManager.shared.$authorizationState
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in
+                guard let self = self else { return }
+
+                if !state.isConnected {
+                    self.spotifyDevices = []
+                    self.spotifyDevicesLoading = false
+                    self.spotifyDeviceTransferInProgressID = nil
+                }
+
+                if case .failed(let message) = state {
+                    self.spotifyDeviceErrorMessage = message
+                } else if !state.isBusy {
+                    self.spotifyDeviceErrorMessage = nil
+                }
+            }
+            .store(in: &cancellables)
     }
 
     deinit {
@@ -176,9 +200,56 @@ class MusicManager: ObservableObject {
         activeController = controller
         
         self.canFavoriteTrack = controller.supportsFavorite
+        self.supportsSpotifyAudioOutputSelection = controller is SpotifyController
+        bindSpotifyStateIfNeeded(controller)
 
         // Get current state from active controller
         forceUpdate()
+    }
+
+    private func bindSpotifyStateIfNeeded(_ controller: any MediaControllerProtocol) {
+        spotifyDevices = []
+        spotifyDevicesLoading = false
+        spotifyDeviceTransferInProgressID = nil
+        spotifyDeviceErrorMessage = nil
+
+        guard let spotifyController = controller as? SpotifyController else {
+            return
+        }
+
+        spotifyController.availableDevicesPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] devices in
+                self?.spotifyDevices = devices
+            }
+            .store(in: &controllerCancellables)
+
+        spotifyController.devicesLoadingPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] isLoading in
+                self?.spotifyDevicesLoading = isLoading
+            }
+            .store(in: &controllerCancellables)
+
+        spotifyController.deviceSelectionErrorPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] message in
+                self?.spotifyDeviceErrorMessage = message
+            }
+            .store(in: &controllerCancellables)
+
+        spotifyController.transferringDeviceIDPublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] deviceID in
+                self?.spotifyDeviceTransferInProgressID = deviceID
+            }
+            .store(in: &controllerCancellables)
+
+        if SpotifyAuthManager.shared.authorizationState.isConnected {
+            Task {
+                await spotifyController.refreshAvailableDevices()
+            }
+        }
     }
 
     // MARK: - Update Methods
@@ -483,6 +554,47 @@ class MusicManager: ObservableObject {
     func nextTrack() {
         Task {
             await activeController?.nextTrack()
+        }
+    }
+
+    func connectSpotifyAudioOutputs() {
+        guard supportsSpotifyAudioOutputSelection else { return }
+
+        Task { @MainActor in
+            await SpotifyAuthManager.shared.connect()
+            if let spotifyController = activeController as? SpotifyController,
+               SpotifyAuthManager.shared.authorizationState.isConnected {
+                await spotifyController.refreshAvailableDevices()
+            }
+        }
+    }
+
+    func disconnectSpotifyAudioOutputs() {
+        guard supportsSpotifyAudioOutputSelection else { return }
+
+        Task { @MainActor in
+            SpotifyAuthManager.shared.disconnect()
+        }
+
+        spotifyDevices = []
+        spotifyDevicesLoading = false
+        spotifyDeviceTransferInProgressID = nil
+        spotifyDeviceErrorMessage = nil
+    }
+
+    func refreshSpotifyDevices() {
+        guard let spotifyController = activeController as? SpotifyController else { return }
+
+        Task {
+            await spotifyController.refreshAvailableDevices()
+        }
+    }
+
+    func transferSpotifyPlayback(to device: SpotifyConnectDevice) {
+        guard let spotifyController = activeController as? SpotifyController else { return }
+
+        Task {
+            await spotifyController.transferPlayback(to: device, shouldPlay: isPlaying)
         }
     }
 

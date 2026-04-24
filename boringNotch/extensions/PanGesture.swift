@@ -6,8 +6,8 @@
 //
 
 import AppKit
-import SwiftUI
 import Defaults
+import SwiftUI
 
 enum PanDirection {
     case left, right, up, down
@@ -20,7 +20,12 @@ enum PanDirection {
 }
 
 extension View {
-    func panGesture(direction: PanDirection, threshold: CGFloat = 4, action: @escaping (CGFloat, NSEvent.Phase) -> Void) -> some View {
+    func panGesture(
+        direction: PanDirection,
+        threshold: CGFloat = 4,
+        ignoresScrollableContent: Bool = false,
+        action: @escaping (CGFloat, NSEvent.Phase) -> Void
+    ) -> some View {
         self
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -31,13 +36,21 @@ extension View {
                     }
                     .onEnded { _ in action(0, .ended) }
             )
-            .background(ScrollMonitor(direction: direction, threshold: threshold, action: action))
+            .background(
+                ScrollMonitor(
+                    direction: direction,
+                    threshold: threshold,
+                    ignoresScrollableContent: ignoresScrollableContent,
+                    action: action
+                )
+            )
     }
 }
 
 private struct ScrollMonitor: NSViewRepresentable {
     let direction: PanDirection
     let threshold: CGFloat
+    let ignoresScrollableContent: Bool
     let action: (CGFloat, NSEvent.Phase) -> Void
 
     func makeNSView(context: Context) -> NSView {
@@ -49,12 +62,18 @@ private struct ScrollMonitor: NSViewRepresentable {
     static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) { coordinator.removeMonitor() }
 
     func makeCoordinator() -> Coordinator { 
-        Coordinator(direction: direction, threshold: threshold, action: action) 
+        Coordinator(
+            direction: direction,
+            threshold: threshold,
+            ignoresScrollableContent: ignoresScrollableContent,
+            action: action
+        )
     }
 
     @MainActor final class Coordinator: NSObject {
         private let direction: PanDirection
         private let threshold: CGFloat
+        private let ignoresScrollableContent: Bool
         private let action: (CGFloat, NSEvent.Phase) -> Void
         private var localMonitor: Any?
         private var accumulated: CGFloat = 0
@@ -62,9 +81,15 @@ private struct ScrollMonitor: NSViewRepresentable {
         private var endTask: Task<Void, Never>?
         private let noiseThreshold: CGFloat = 0.2
 
-        init(direction: PanDirection, threshold: CGFloat, action: @escaping (CGFloat, NSEvent.Phase) -> Void) {
+        init(
+            direction: PanDirection,
+            threshold: CGFloat,
+            ignoresScrollableContent: Bool,
+            action: @escaping (CGFloat, NSEvent.Phase) -> Void
+        ) {
             self.direction = direction
             self.threshold = threshold
+            self.ignoresScrollableContent = ignoresScrollableContent
             self.action = action
         }
 
@@ -109,14 +134,14 @@ private struct ScrollMonitor: NSViewRepresentable {
         }
 
         private func handleScroll(_ event: NSEvent) {
+            if ignoresScrollableContent && isHandlingScrollableContent(event) {
+                BoringViewCoordinator.shared.registerScrollableContentInteraction()
+                endActiveGestureIfNeeded()
+                return
+            }
+
             if event.phase == .ended || event.momentumPhase == .ended {
-                if active {
-                    action(accumulated.magnitude, .ended)
-                } else {
-                    action(0, .ended)
-                }
-                active = false
-                accumulated = 0
+                endActiveGestureIfNeeded()
                 return
             }
 
@@ -159,6 +184,52 @@ private struct ScrollMonitor: NSViewRepresentable {
             }
             // Schedule a timeout to end the gesture if no further scroll events arrive.
             scheduleEndTimeout()
+        }
+
+        private func endActiveGestureIfNeeded() {
+            if active {
+                action(accumulated.magnitude, .ended)
+            } else {
+                action(0, .ended)
+            }
+            active = false
+            accumulated = 0
+        }
+
+        private func isHandlingScrollableContent(_ event: NSEvent) -> Bool {
+            guard let window = event.window,
+                  let contentView = window.contentView else { return false }
+
+            let location = contentView.convert(event.locationInWindow, from: nil)
+            guard let hitView = contentView.hitTest(location) else { return false }
+
+            for ancestor in sequence(first: hitView, next: { $0.superview }) {
+                if let scrollView = ancestor as? NSScrollView, isScrollable(scrollView) {
+                    return true
+                }
+
+                if let clipView = ancestor as? NSClipView,
+                   let scrollView = clipView.enclosingScrollView,
+                   isScrollable(scrollView) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        private func isScrollable(_ scrollView: NSScrollView) -> Bool {
+            guard let documentView = scrollView.documentView else { return false }
+
+            let visibleBounds = scrollView.contentView.bounds
+            let contentFrame = documentView.frame
+            let epsilon: CGFloat = 1
+
+            if direction.isHorizontal {
+                return contentFrame.width > visibleBounds.width + epsilon
+            }
+
+            return contentFrame.height > visibleBounds.height + epsilon
         }
     }
 }

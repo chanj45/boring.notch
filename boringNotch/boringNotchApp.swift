@@ -68,9 +68,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowScreenDidChangeObserver: Any?
     private var dragDetectors: [String: DragDetector] = [:] // UUID -> DragDetector
     private var observers: [Any] = []
+    private var outsideClickMonitor: Any?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return false
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            Task { @MainActor in
+                SpotifyAuthManager.shared.handleCallback(url: url)
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -89,6 +98,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         MusicManager.shared.destroy()
         cleanupDragDetectors()
         cleanupWindows()
+        if let outsideClickMonitor {
+            NSEvent.removeMonitor(outsideClickMonitor)
+            self.outsideClickMonitor = nil
+        }
         BetterDisplayManager.shared.stopObserving()
         LunarManager.shared.stopListening()
         LunarManager.shared.configureLunarOSD(hide: false)
@@ -233,13 +246,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    private func windowFrame(for screen: NSScreen, notchSize: CGSize) -> NSRect {
-        let height = notchSize.height + shadowPadding
+    private func windowFrame(for screen: NSScreen) -> NSRect {
+        let width = maxWindowSize.width
+        let height = maxWindowSize.height
+        let x = screen.frame.origin.x + (screen.frame.width / 2) - width / 2
 
         return NSRect(
-            x: screen.frame.origin.x + (screen.frame.width / 2) - maxWindowSize.width / 2,
+            x: x,
             y: screen.frame.origin.y + screen.frame.height - height,
-            width: maxWindowSize.width,
+            width: width,
             height: height
         )
     }
@@ -257,8 +272,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func createBoringNotchWindow(for screen: NSScreen, with viewModel: BoringViewModel) -> NSWindow {
-        let rect = windowFrame(for: screen, notchSize: viewModel.notchSize)
-        let styleMask: NSWindow.StyleMask = [.borderless, .nonactivatingPanel, .utilityWindow, .hudWindow]
+        let rect = windowFrame(for: screen)
+        let styleMask: NSWindow.StyleMask = [.borderless, .nonactivatingPanel]
         
         let window = BoringNotchSkyLightWindow(contentRect: rect, styleMask: styleMask, backing: .buffered, defer: false)
         
@@ -300,7 +315,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             window.alphaValue = 0
         }
 
-        window.setFrame(windowFrame(for: screen, notchSize: viewModel.notchSize), display: true)
+        window.setFrame(windowFrame(for: screen), display: true)
         window.alphaValue = 1
     }
 
@@ -476,6 +491,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         setupDragDetectors()
+        setupOutsideClickMonitor()
 
         if coordinator.firstLaunch {
             DispatchQueue.main.async {
@@ -495,6 +511,42 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // make sure OSD subsystems are in the right state now that initial
         // notch windows have been created/cleaned up
         coordinator.applyOSDSources()
+    }
+
+    private func setupOutsideClickMonitor() {
+        if let outsideClickMonitor {
+            NSEvent.removeMonitor(outsideClickMonitor)
+        }
+
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleOutsideTelegramClick()
+            }
+        }
+    }
+
+    @MainActor
+    private func handleOutsideTelegramClick() {
+        guard coordinator.currentViewRequiresOutsideClickToClose else { return }
+        guard !SharingStateManager.shared.preventNotchClose else { return }
+
+        let clickLocation = NSEvent.mouseLocation
+        let activeViewModels = Defaults[.showOnAllDisplays] ? Array(viewModels.values) : [vm]
+        let shouldCloseAnyOpenTelegramNotch = activeViewModels.contains { viewModel in
+            viewModel.notchState == .open && !viewModel.isMouseHovering(position: clickLocation)
+        }
+
+        guard shouldCloseAnyOpenTelegramNotch else { return }
+
+        coordinator.setPointerOverEmbeddedWebContent(false)
+
+        for viewModel in activeViewModels where viewModel.notchState == .open {
+            if !viewModel.isMouseHovering(position: clickLocation) {
+                viewModel.close()
+            }
+        }
     }
 
     func playWelcomeSound() {

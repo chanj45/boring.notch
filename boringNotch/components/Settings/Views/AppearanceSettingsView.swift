@@ -11,7 +11,6 @@ import SwiftUI
 struct Appearance: View {
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @Default(.sliderColor) var sliderColor
-    @Default(.showTelegramTab) var showTelegramTab
 
     let icons: [String] = ["logo2"]
     @State private var selectedIcon: String = "logo2"
@@ -49,7 +48,6 @@ struct Appearance: View {
                 Defaults.Toggle(key: .showNotHumanFace) {
                     Text("Show cool face animation while inactive")
                 }
-                Toggle("Show Telegram tab", isOn: $showTelegramTab)
             } header: {
                 HStack {
                     Text("Additional features")
