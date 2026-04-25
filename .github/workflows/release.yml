@@ -1,4 +1,4 @@
-name: "Deploy Boring Notch"
+name: "Deploy Notch Central"
 on:
   issue_comment:
     types: [created]
@@ -9,6 +9,8 @@ concurrency:
 
 env:
   PROJECT_NAME: boringNotch
+  APP_BUNDLE_NAME: "Notch Central"
+  DMG_BASENAME: notchCentral
   BETA_CHANNEL_NAME: beta
   RELEASE_COMMAND: /release
   CODE_SIGN_IDENTITY: "Apple Development"
@@ -242,13 +244,13 @@ jobs:
 
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: ${{ env.PROJECT_NAME }}.dmg
+          name: ${{ env.DMG_BASENAME }}.dmg
           path: Release
 
       - name: Create embedded release notes
         env:
           RELEASE_NOTES: ${{ needs.preparation.outputs.release_notes }}
-        run: printf '%s' "$RELEASE_NOTES" > Release/boringNotch.html
+        run: printf '%s' "$RELEASE_NOTES" > Release/notchCentral.html
 
       - name: Build Sparkle generate_appcast from source
         run: |
@@ -348,8 +350,8 @@ jobs:
           fi
           printf '%s' "$SPARKLE_PRIVATE_KEY" | "$RUNNER_TEMP/generate_appcast" \
             --ed-key-file - \
-            --link "https://github.com/TheBoredTeam/boring.notch/releases" \
-            --download-url-prefix "https://github.com/TheBoredTeam/boring.notch/releases/download/v${VERSION}/" \
+            --link "https://github.com/chanj45/notch-central/releases" \
+            --download-url-prefix "https://github.com/chanj45/notch-central/releases/download/v${VERSION}/" \
             --embed-release-notes \
             "${CHANNEL_ARGS[@]}" \
             -o updater/appcast.xml \
@@ -385,7 +387,7 @@ jobs:
           if [[ "${IS_BETA}" == "true" ]]; then
             RELEASE_FLAGS=(--prerelease)
           fi
-          gh release create "v${VERSION}" Release/boringNotch.dmg \
+          gh release create "v${VERSION}" Release/notchCentral.dmg \
             --title "v${VERSION} - ${TITLE}" \
             --notes "$NOTES" \
             "${RELEASE_FLAGS[@]}"
@@ -401,7 +403,7 @@ jobs:
       - name: Generate cask files
         run: |
           set -euo pipefail
-          DMG_URL="https://github.com/TheBoredTeam/boring.notch/releases/download/v${VERSION}/boringNotch.dmg"
+          DMG_URL="https://github.com/chanj45/notch-central/releases/download/v${VERSION}/notchCentral.dmg"
 
           # Retry SHA calculation (release may need a moment to propagate)
           for attempt in 1 2 3; do
@@ -419,58 +421,58 @@ jobs:
             url "${DMG_URL}"
             name "${DISPLAY_NAME}"
             desc "${DESC}"
-            homepage "https://github.com/TheBoredTeam/boring.notch"
+            homepage "https://github.com/chanj45/notch-central"
             livecheck do
               url :url
               strategy :github_latest
             end
             auto_updates true
             depends_on macos: ">= :sonoma"
-            app "boringNotch.app"
+            app "Notch Central.app"
             
             postflight do
-              app_path = appdir/"boringNotch.app"
+              app_path = appdir/"Notch Central.app"
               next unless app_path.exist?
               system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", app_path]
             end
 
-            uninstall quit: "theboringteam.boringnotch"
+            uninstall quit: "com.chanj45.notchcentral"
 
             zap trash: [
-              "~/Library/Application Scripts/theboringteam.boringnotch/",
-              "~/Library/Containers/theboringteam.boringnotch/",
+              "~/Library/Application Scripts/com.chanj45.notchcentral/",
+              "~/Library/Containers/com.chanj45.notchcentral/",
             ]
           end
           CASK
           }
 
-          write_cask "boring-notch@rc" "Boring Notch RC" \
-            "Not so boring notch That Rocks (Release Candidate)" > boring-notch@rc.rb
+          write_cask "notch-central@rc" "Notch Central RC" \
+            "Notch Central for macOS (Release Candidate)" > notch-central@rc.rb
           if [[ "${IS_BETA}" == "false" ]]; then
-            write_cask "boring-notch" "Boring Notch" \
-              "Not so boring notch That Rocks" > boring-notch.rb
+            write_cask "notch-central" "Notch Central" \
+              "Notch Central for macOS" > notch-central.rb
           fi
 
       - name: Upload cask artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: homebrew-cask-${{ env.VERSION }}
-          path: boring-notch*.rb
+          path: notch-central*.rb
 
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          repository: TheBoredTeam/homebrew-boring-notch
+          repository: chanj45/homebrew-notch-central
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: homebrew-tap
 
       - name: Update casks in tap
         run: |
           set -euo pipefail
-          cp boring-notch@rc.rb homebrew-tap/Casks/boring-notch@rc.rb
-          COMMIT_MSG="Update boring-notch@rc to v${VERSION}"
+          cp notch-central@rc.rb homebrew-tap/Casks/notch-central@rc.rb
+          COMMIT_MSG="Update notch-central@rc to v${VERSION}"
           if [[ "${IS_BETA}" == "false" ]]; then
-            cp boring-notch.rb homebrew-tap/Casks/boring-notch.rb
-            COMMIT_MSG="Update boring-notch and boring-notch@rc to v${VERSION}"
+            cp notch-central.rb homebrew-tap/Casks/notch-central.rb
+            COMMIT_MSG="Update notch-central and notch-central@rc to v${VERSION}"
           fi
           cd homebrew-tap
           git config user.name "github-actions[bot]"
@@ -546,10 +548,10 @@ jobs:
           fi
           {
             if [[ "${RELEASE_SUCCEEDED}" == "true" ]]; then
-              echo "✅ Released boringNotch v${VERSION} (${BUILD_TYPE} build ${BUILD_NUMBER})"
+              echo "✅ Released Notch Central v${VERSION} (${BUILD_TYPE} build ${BUILD_NUMBER})"
               echo "🍺 Homebrew cask updated"
               echo "📱 Sparkle appcast updated"
             else
-              echo "❌ Release failed${VERSION:+ for boringNotch v${VERSION}}"
+              echo "❌ Release failed${VERSION:+ for Notch Central v${VERSION}}"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

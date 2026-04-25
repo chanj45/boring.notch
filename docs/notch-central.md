@@ -4,9 +4,10 @@ This fork keeps the upstream project intact while giving us a separate app ident
 
 ## Remotes and Branches
 
-- `upstream`: `https://github.com/TheBoredTeam/boring.notch.git`
-- `origin`: `https://github.com/chanj45/boring.notch.git`
-- `dev`: local integration branch that tracks `origin/dev`
+- `central`: `https://github.com/chanj45/notch-central.git`
+- `upstream`: original source project at `https://github.com/TheBoredTeam/boring.notch.git`
+- `origin`: legacy fork remote, if present
+- `dev`: local integration branch that tracks the active Notch Central remote
 - `feature/*`: custom work branches for Notch Central changes
 
 ## App Identity

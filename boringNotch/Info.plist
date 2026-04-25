@@ -27,7 +27,7 @@
 	<key>SUEnableAutomaticChecks</key>
 	<false/>
 	<key>SUFeedURL</key>
-	<string>https://chanj45.github.io/boring.notch/appcast.xml</string>
+	<string>https://chanj45.github.io/notch-central/appcast.xml</string>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict/>

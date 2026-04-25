@@ -49,7 +49,7 @@ extension Notification.Name {
     static let accessibilityAuthorizationChanged = Notification.Name("accessibilityAuthorizationChanged")
     
     // MARK: - Sharing
-    static let sharingDidFinish = Notification.Name("com.boringNotch.sharingDidFinish")
+    static let sharingDidFinish = Notification.Name("com.chanj45.notchcentral.sharingDidFinish")
     
     // MARK: - UI
     static let accentColorChanged = Notification.Name("AccentColorChanged")

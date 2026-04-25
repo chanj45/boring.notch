@@ -34,6 +34,8 @@ jobs:
       contents: write
     env:
       PROJECT_NAME: boringNotch
+      APP_BUNDLE_NAME: "Notch Central"
+      DMG_BASENAME: notchCentral
       EXPORT_METHOD: development
       VERSION_INPUT: ${{ inputs.version }}
       BUILD_NUMBER_INPUT: ${{ inputs.build_number }}
@@ -158,18 +160,18 @@ jobs:
           python3 -m pip install --require-hashes -r Configuration/dmg/requirements.txt
           chmod +x Configuration/dmg/create_dmg.sh
           ./Configuration/dmg/create_dmg.sh \
-            "Release/${{ env.PROJECT_NAME }}.app" \
-            "Release/${{ env.PROJECT_NAME }}.dmg" \
-            "${{ env.PROJECT_NAME }} ${{ env.VERSION_INPUT }}"
+            "Release/${{ env.APP_BUNDLE_NAME }}.app" \
+            "Release/${{ env.DMG_BASENAME }}.dmg" \
+            "${{ env.APP_BUNDLE_NAME }} ${{ env.VERSION_INPUT }}"
 
       - name: Upload DMG
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ env.PROJECT_NAME }}.dmg
-          path: Release/${{ env.PROJECT_NAME }}.dmg
+          name: ${{ env.DMG_BASENAME }}.dmg
+          path: Release/${{ env.DMG_BASENAME }}.dmg
 
       - name: Upload .app
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ${{ env.PROJECT_NAME }}.app
-          path: Release/${{ env.PROJECT_NAME }}.app
+          name: ${{ env.APP_BUNDLE_NAME }}.app
+          path: Release/${{ env.APP_BUNDLE_NAME }}.app

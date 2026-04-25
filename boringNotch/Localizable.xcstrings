@@ -1822,12 +1822,12 @@
         }
       }
     },
-    "boring.notch" : {
+    "notch.central" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "boring.notch"
+            "value" : "notch.central"
           }
         }
       }
