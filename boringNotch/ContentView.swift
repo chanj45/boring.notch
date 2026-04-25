@@ -147,13 +147,12 @@ struct ContentView: View {
 
     private var collapsedRightActivityWidth: CGFloat {
         let spectrogramWidth: CGFloat = hasCollapsedMusicActivity ? 16 : 0
-        let spotifyVolumeWidth: CGFloat = hasCollapsedMusicActivity && musicManager.supportsSpotifyAudioOutputSelection ? 62 : 0
         let notificationWidth: CGFloat = hasCollapsedMessagingNotification ? collapsedMessagingIconSize + 8 : 0
         let spacing: CGFloat = hasCollapsedMessagingNotification ? 8 : 0
 
         return max(
             0,
-            notificationWidth + spotifyVolumeWidth + spectrogramWidth + spacing + gestureProgress / 2
+            notificationWidth + spectrogramWidth + spacing + gestureProgress / 2
         )
     }
 
@@ -621,21 +620,6 @@ struct ContentView: View {
                 )
 
             HStack(spacing: 8) {
-                if hasCollapsedMessagingNotification {
-                    CollapsedMessagingNotificationIcon()
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
-                }
-
-                if musicManager.supportsSpotifyAudioOutputSelection {
-                    VolumeControlView(
-                        iconColor: .green,
-                        sliderWidth: 42,
-                        helpText: "Spotify volume"
-                    )
-                    .scaleEffect(0.82)
-                    .frame(width: 62, height: 18)
-                }
-
                 AudioSpectrumView(
                     isPlaying: musicManager.isPlaying,
                     tintColor: Defaults[.coloredSpectrogram]
@@ -643,6 +627,11 @@ struct ContentView: View {
                     : Color.gray
                 )
                 .frame(width: 16, height: 12)
+
+                if hasCollapsedMessagingNotification {
+                    CollapsedMessagingNotificationIcon()
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
             }
             .frame(
                 width: collapsedRightSlotWidth,
