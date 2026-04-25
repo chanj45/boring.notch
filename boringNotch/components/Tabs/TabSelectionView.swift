@@ -17,11 +17,18 @@ struct TabModel: Identifiable {
     let view: NotchViews
 }
 
+private let tabletSafariUserAgent = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+private let safariDesktopUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
 struct TabSelectionView: View {
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @ObservedObject private var shelfState = ShelfStateViewModel.shared
     @ObservedObject private var telegramStore = TelegramWebViewStore.shared
+    @ObservedObject private var whatsAppStore = WhatsAppWebViewStore.shared
+    @ObservedObject private var slackStore = SlackWebViewStore.shared
     @Default(.showTelegramTab) private var showTelegramTab
+    @Default(.showWhatsAppTab) private var showWhatsAppTab
+    @Default(.showSlackTab) private var showSlackTab
     @Default(.showNotionCalendarTab) private var showNotionCalendarTab
     @Default(.showTodoistTab) private var showTodoistTab
     @Namespace var animation
@@ -35,6 +42,14 @@ struct TabSelectionView: View {
 
         if showTelegramTab {
             visibleTabs.append(TabModel(label: "Telegram", icon: "paperplane.fill", view: .telegram))
+        }
+
+        if showWhatsAppTab {
+            visibleTabs.append(TabModel(label: "WhatsApp", icon: "message.fill", view: .whatsApp))
+        }
+
+        if showSlackTab {
+            visibleTabs.append(TabModel(label: "Slack", icon: "number", view: .slack))
         }
 
         if showNotionCalendarTab {
@@ -85,6 +100,12 @@ struct TabSelectionView: View {
         .onChange(of: showTelegramTab) { _, _ in
             validateCurrentView()
         }
+        .onChange(of: showWhatsAppTab) { _, _ in
+            validateCurrentView()
+        }
+        .onChange(of: showSlackTab) { _, _ in
+            validateCurrentView()
+        }
         .onChange(of: showNotionCalendarTab) { _, _ in
             validateCurrentView()
         }
@@ -110,6 +131,10 @@ struct TabSelectionView: View {
         switch view {
         case .telegram:
             return telegramStore.hasUnreadNotification
+        case .whatsApp:
+            return whatsAppStore.hasUnreadNotification
+        case .slack:
+            return slackStore.hasUnreadNotification
         default:
             return false
         }
@@ -127,6 +152,10 @@ struct TabSelectionView: View {
         switch view {
         case .telegram:
             telegramStore.openNotificationTarget()
+        case .whatsApp:
+            whatsAppStore.openNotificationTarget()
+        case .slack:
+            slackStore.openNotificationTarget()
         default:
             break
         }
@@ -134,6 +163,12 @@ struct TabSelectionView: View {
 }
 
 private enum MessagingUnreadDetector {
+    enum App {
+        case telegram
+        case whatsApp
+        case slack
+    }
+
     static func hasUnreadTitle(_ title: String?) -> Bool {
         guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty
@@ -152,9 +187,9 @@ private enum MessagingUnreadDetector {
         return title.localizedCaseInsensitiveContains("unread")
     }
 
-    static func detect(in webView: WKWebView, completion: @escaping @MainActor (Bool) -> Void) {
+    static func detect(app: App, in webView: WKWebView, completion: @escaping @MainActor (Bool) -> Void) {
         let titleHasUnread = hasUnreadTitle(webView.title)
-        webView.evaluateJavaScript(unreadProbeScript) { result, _ in
+        webView.evaluateJavaScript(unreadProbeScript(for: app)) { result, _ in
             let domHasUnread = (result as? Bool) ?? false
             Task { @MainActor in
                 completion(titleHasUnread || domHasUnread)
@@ -162,58 +197,158 @@ private enum MessagingUnreadDetector {
         }
     }
 
-    static func openFirstUnread(in webView: WKWebView) {
-        webView.evaluateJavaScript(openFirstUnreadScript, completionHandler: nil)
+    static func openFirstUnread(app: App, in webView: WKWebView) {
+        webView.evaluateJavaScript(openFirstUnreadScript(for: app), completionHandler: nil)
     }
 
-    private static let unreadProbeScript = """
-        (() => {
-            const visible = (element) => {
-                if (!element) return false;
-                const style = window.getComputedStyle(element);
-                const rect = element.getBoundingClientRect();
-                return style.display !== "none"
-                    && style.visibility !== "hidden"
-                    && Number(style.opacity || 1) > 0
-                    && rect.width > 0
-                    && rect.height > 0;
-            };
+    static func installUnreadObserver(app: App, in webView: WKWebView) {
+        webView.evaluateJavaScript(observerScript(for: app), completionHandler: nil)
+    }
 
-            const selectors = [
-                "[aria-label*='unread' i]",
-                "[title*='unread' i]",
-                "[class*='unread' i]",
-                "[class*='badge' i]",
-                "[class*='Badge' i]",
-                "[class*='counter' i]"
-            ];
+    private static func unreadProbeScript(for app: App) -> String {
+        switch app {
+        case .telegram:
+            return """
+            (() => {
+                const visible = window.__notchVisible || ((element) => {
+                    if (!element) return false;
+                    const style = window.getComputedStyle(element);
+                    const rect = element.getBoundingClientRect();
+                    return style.display !== "none"
+                        && style.visibility !== "hidden"
+                        && Number(style.opacity || 1) > 0
+                        && rect.width > 0
+                        && rect.height > 0;
+                });
 
-            for (const selector of selectors) {
-                for (const element of document.querySelectorAll(selector)) {
-                    if (!visible(element)) continue;
-                    const label = [
-                        element.getAttribute("aria-label"),
-                        element.getAttribute("title"),
-                        element.textContent,
-                        element.className
-                    ].filter(Boolean).join(" ").toLowerCase();
+                const selectors = [
+                    "[aria-label*='unread' i]",
+                    "[title*='unread' i]",
+                    ".ChatList .ListItem.unread",
+                    ".ListItem.unread",
+                    ".badge.unread",
+                    ".unread .badge",
+                    ".Badge:not(:empty)"
+                ];
 
-                    if (/unread|badge|counter|\\d/.test(label)) {
-                        return true;
+                for (const selector of selectors) {
+                    for (const element of document.querySelectorAll(selector)) {
+                        if (!visible(element)) continue;
+                        const text = (element.innerText || element.textContent || "").trim();
+                        const label = [
+                            element.getAttribute("aria-label"),
+                            element.getAttribute("title"),
+                            text,
+                            element.className
+                        ].filter(Boolean).join(" ").toLowerCase();
+
+                        if (/unread/.test(label) || /^\\d+$/.test(text)) {
+                            return true;
+                        }
                     }
                 }
-            }
 
-            const bodyText = document.body?.innerText || "";
-            if (/archived chats\\s+\\d+/i.test(bodyText) || /unread\\s+\\d+/i.test(bodyText)) {
-                return true;
-            }
+                return false;
+            })();
+            """
+        case .whatsApp:
+            return """
+            (() => {
+                const visible = window.__notchVisible || ((element) => {
+                    if (!element) return false;
+                    const style = window.getComputedStyle(element);
+                    const rect = element.getBoundingClientRect();
+                    return style.display !== "none"
+                        && style.visibility !== "hidden"
+                        && Number(style.opacity || 1) > 0
+                        && rect.width > 0
+                        && rect.height > 0;
+                });
 
-            return false;
-        })();
-        """
+                const selectors = [
+                    "[aria-label*='unread' i]",
+                    "[title*='unread' i]",
+                    "[data-icon='unread-count']",
+                    "span[aria-label*='unread' i]",
+                    "div[role='gridcell'] span[aria-label]"
+                ];
 
-    private static let openFirstUnreadScript = """
+                for (const selector of selectors) {
+                    for (const element of document.querySelectorAll(selector)) {
+                        if (!visible(element)) continue;
+                        const text = (element.innerText || element.textContent || "").trim();
+                        const label = [
+                            element.getAttribute("aria-label"),
+                            element.getAttribute("title"),
+                            text
+                        ].filter(Boolean).join(" ").toLowerCase();
+
+                        if (/unread/.test(label) || /^\\d+$/.test(text)) {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            })();
+            """
+        case .slack:
+            return """
+            (() => {
+                const visible = window.__notchVisible || ((element) => {
+                    if (!element) return false;
+                    const style = window.getComputedStyle(element);
+                    const rect = element.getBoundingClientRect();
+                    return style.display !== "none"
+                        && style.visibility !== "hidden"
+                        && Number(style.opacity || 1) > 0
+                        && rect.width > 0
+                        && rect.height > 0;
+                });
+
+                const selectors = [
+                    "[aria-label*='unread' i]",
+                    "[data-qa*='unread']",
+                    ".p-channel_sidebar__channel--unread",
+                    ".p-channel_sidebar__badge",
+                    ".c-unread_badge"
+                ];
+
+                for (const selector of selectors) {
+                    for (const element of document.querySelectorAll(selector)) {
+                        if (!visible(element)) continue;
+                        const text = (element.innerText || element.textContent || "").trim();
+                        const label = [
+                            element.getAttribute("aria-label"),
+                            element.getAttribute("data-qa"),
+                            text,
+                            element.className
+                        ].filter(Boolean).join(" ").toLowerCase();
+
+                        if (/unread/.test(label) || /^\\d+$/.test(text)) {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            })();
+            """
+        }
+    }
+
+    private static func openFirstUnreadScript(for app: App) -> String {
+        let selectors: String
+        switch app {
+        case .telegram:
+            selectors = "\"[aria-label*='unread' i]\", \"[title*='unread' i]\", \".ChatList .ListItem.unread\", \".ListItem.unread\", \".Badge:not(:empty)\""
+        case .whatsApp:
+            selectors = "\"[aria-label*='unread' i]\", \"[title*='unread' i]\", \"[data-icon='unread-count']\", \"span[aria-label*='unread' i]\""
+        case .slack:
+            selectors = "\"[aria-label*='unread' i]\", \"[data-qa*='unread']\", \".p-channel_sidebar__channel--unread\", \".p-channel_sidebar__badge\", \".c-unread_badge\""
+        }
+
+        return """
         (() => {
             const visible = (element) => {
                 if (!element) return false;
@@ -226,39 +361,60 @@ private enum MessagingUnreadDetector {
                     && rect.height > 0;
             };
 
-            const selectors = [
-                "[aria-label*='unread' i]",
-                "[title*='unread' i]",
-                "[class*='unread' i]",
-                "[class*='badge' i]",
-                "[class*='Badge' i]",
-                "[class*='counter' i]"
-            ];
+            const selectors = [\(selectors)];
 
             for (const selector of selectors) {
                 for (const element of document.querySelectorAll(selector)) {
                     if (!visible(element)) continue;
-                    const target = element.closest("a, button, [role='button'], .ListItem, .chat-list-item") || element;
+                    const target = element.closest("a, button, [role='button'], [role='gridcell'], .ListItem, .chat-list-item, .p-channel_sidebar__channel") || element;
                     target.click();
                     return true;
                 }
             }
 
-            for (const element of document.querySelectorAll("a, button, [role='button'], .ListItem, .chat-list-item")) {
-                if (!visible(element)) continue;
-                if (/archived chats\\s+\\d+|unread\\s+\\d+/i.test(element.innerText || "")) {
-                    element.click();
-                    return true;
-                }
-            }
-
             return false;
         })();
         """
+    }
+
+    private static func observerScript(for app: App) -> String {
+        let probe = unreadProbeScript(for: app)
+        return """
+        (() => {
+            if (window.__notchUnreadObserverInstalled) return;
+            window.__notchUnreadObserverInstalled = true;
+            window.__notchVisible = (element) => {
+                if (!element) return false;
+                const style = window.getComputedStyle(element);
+                const rect = element.getBoundingClientRect();
+                return style.display !== "none"
+                    && style.visibility !== "hidden"
+                    && Number(style.opacity || 1) > 0
+                    && rect.width > 0
+                    && rect.height > 0;
+            };
+            let pending = null;
+            const publish = () => {
+                clearTimeout(pending);
+                pending = setTimeout(() => {
+                    const hasUnread = \(probe)
+                    window.webkit?.messageHandlers?.notchUnreadState?.postMessage(Boolean(hasUnread));
+                }, 150);
+            };
+            new MutationObserver(publish).observe(document.body || document.documentElement, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["class", "aria-label", "title", "data-qa"]
+            });
+            publish();
+        })();
+        """
+    }
 }
 
 @MainActor
-final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelegate {
+final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
     static let shared = TelegramWebViewStore()
 
     @Published private(set) var isLoading = false
@@ -279,6 +435,7 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
         webView = TelegramInteractiveWebView(frame: .zero, configuration: configuration)
         super.init()
 
+        webView.configuration.userContentController.add(self, name: "notchUnreadState")
         webView.navigationDelegate = self
         webView.allowsMagnification = true
         webView.setValue(false, forKey: "drawsBackground")
@@ -334,8 +491,8 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
 
     func openNotificationTarget() {
         loadHomeIfNeeded()
-        MessagingUnreadDetector.openFirstUnread(in: webView)
-        updateUnreadState()
+        MessagingUnreadDetector.openFirstUnread(app: .telegram, in: webView)
+        scheduleUnreadRefresh()
     }
 
     func refreshUnreadState() {
@@ -350,6 +507,7 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
     func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
         isLoading = false
         updateNavigationState(for: webView)
+        MessagingUnreadDetector.installUnreadObserver(app: .telegram, in: webView)
         scheduleUnreadRefresh()
     }
 
@@ -391,8 +549,16 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
     }
 
     private func updateUnreadState() {
-        MessagingUnreadDetector.detect(in: webView) { [weak self] hasUnread in
+        MessagingUnreadDetector.detect(app: .telegram, in: webView) { [weak self] hasUnread in
             self?.hasUnreadNotification = hasUnread
+        }
+    }
+
+    nonisolated func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "notchUnreadState" else { return }
+        let hasUnread = (message.body as? Bool) ?? false
+        Task { @MainActor in
+            self.hasUnreadNotification = hasUnread
         }
     }
 
@@ -423,6 +589,299 @@ final class TelegramWebViewStore: NSObject, ObservableObject, WKNavigationDelega
         }
 
         return nil
+    }
+}
+
+@MainActor
+final class WhatsAppWebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
+    static let shared = WhatsAppWebViewStore()
+
+    @Published private(set) var isLoading = false
+    @Published private(set) var canGoBack = false
+    @Published private(set) var canGoForward = false
+    @Published private(set) var hasUnreadNotification = false
+
+    let webView: WKWebView
+    private let homeURL = URL(string: "https://web.whatsapp.com/")!
+    private var titleObservation: NSKeyValueObservation?
+    private var unreadRefreshTask: Task<Void, Never>?
+
+    private override init() {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences.preferredContentMode = .mobile
+
+        webView = TelegramInteractiveWebView(frame: .zero, configuration: configuration)
+        super.init()
+
+        webView.configuration.userContentController.add(self, name: "notchUnreadState")
+        webView.navigationDelegate = self
+        webView.allowsMagnification = true
+        webView.pageZoom = 0.9
+        webView.customUserAgent = tabletSafariUserAgent
+        webView.setValue(false, forKey: "drawsBackground")
+        observeTitleChanges()
+        loadHomeIfNeeded()
+    }
+
+    func loadHomeIfNeeded() {
+        if webView.url == nil {
+            webView.load(URLRequest(url: homeURL))
+        }
+        scheduleUnreadRefresh()
+    }
+
+    func reload() {
+        if webView.url == nil {
+            loadHomeIfNeeded()
+        } else {
+            webView.reload()
+        }
+    }
+
+    func goBack() {
+        guard webView.canGoBack else { return }
+        webView.goBack()
+    }
+
+    func goForward() {
+        guard webView.canGoForward else { return }
+        webView.goForward()
+    }
+
+    func openInWhatsApp() {
+        if let whatsAppURL = URL(string: "whatsapp://"),
+           NSWorkspace.shared.open(whatsAppURL)
+        {
+            return
+        }
+
+        if let whatsAppAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "net.whatsapp.WhatsApp") {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            configuration.createsNewApplicationInstance = false
+            NSWorkspace.shared.openApplication(at: whatsAppAppURL, configuration: configuration) { _, _ in }
+            return
+        }
+
+        BrowserHandoff.focusChromeTab(matchingHosts: ["web.whatsapp.com"], fallbackURL: webView.url ?? homeURL)
+    }
+
+    func openNotificationTarget() {
+        loadHomeIfNeeded()
+        MessagingUnreadDetector.openFirstUnread(app: .whatsApp, in: webView)
+        scheduleUnreadRefresh()
+    }
+
+    func refreshUnreadState() {
+        loadHomeIfNeeded()
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
+        isLoading = true
+        updateNavigationState(for: webView)
+    }
+
+    func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
+        isLoading = false
+        updateNavigationState(for: webView)
+        MessagingUnreadDetector.installUnreadObserver(app: .whatsApp, in: webView)
+        scheduleUnreadRefresh()
+    }
+
+    func webView(_ webView: WKWebView, didFail _: WKNavigation!, withError _: Error) {
+        isLoading = false
+        updateNavigationState(for: webView)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError _: Error) {
+        isLoading = false
+        updateNavigationState(for: webView)
+    }
+
+    private func updateNavigationState(for webView: WKWebView) {
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
+        updateUnreadState()
+    }
+
+    private func observeTitleChanges() {
+        titleObservation = webView.observe(\.title, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.scheduleUnreadRefresh()
+            }
+        }
+    }
+
+    private func scheduleUnreadRefresh() {
+        unreadRefreshTask?.cancel()
+        unreadRefreshTask = Task { @MainActor in
+            for delay in [0, 500, 1_500, 3_000] {
+                if delay > 0 {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                }
+                guard !Task.isCancelled else { return }
+                updateUnreadState()
+            }
+        }
+    }
+
+    private func updateUnreadState() {
+        MessagingUnreadDetector.detect(app: .whatsApp, in: webView) { [weak self] hasUnread in
+            self?.hasUnreadNotification = hasUnread
+        }
+    }
+
+    nonisolated func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "notchUnreadState" else { return }
+        let hasUnread = (message.body as? Bool) ?? false
+        Task { @MainActor in
+            self.hasUnreadNotification = hasUnread
+        }
+    }
+}
+
+@MainActor
+final class SlackWebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
+    static let shared = SlackWebViewStore()
+
+    @Published private(set) var isLoading = false
+    @Published private(set) var canGoBack = false
+    @Published private(set) var canGoForward = false
+    @Published private(set) var hasUnreadNotification = false
+
+    let webView: WKWebView
+    private let homeURL = URL(string: "https://app.slack.com/client")!
+    private var titleObservation: NSKeyValueObservation?
+    private var unreadRefreshTask: Task<Void, Never>?
+
+    private override init() {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.defaultWebpagePreferences.preferredContentMode = .desktop
+
+        webView = TelegramInteractiveWebView(frame: .zero, configuration: configuration)
+        super.init()
+
+        webView.configuration.userContentController.add(self, name: "notchUnreadState")
+        webView.navigationDelegate = self
+        webView.allowsMagnification = true
+        webView.customUserAgent = safariDesktopUserAgent
+        webView.setValue(false, forKey: "drawsBackground")
+        observeTitleChanges()
+        loadHomeIfNeeded()
+    }
+
+    func loadHomeIfNeeded() {
+        if webView.url == nil {
+            webView.load(URLRequest(url: homeURL))
+        }
+        scheduleUnreadRefresh()
+    }
+
+    func reload() {
+        if webView.url == nil {
+            loadHomeIfNeeded()
+        } else {
+            webView.reload()
+        }
+    }
+
+    func goBack() {
+        guard webView.canGoBack else { return }
+        webView.goBack()
+    }
+
+    func goForward() {
+        guard webView.canGoForward else { return }
+        webView.goForward()
+    }
+
+    func openInSlack() {
+        if let slackAppURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.tinyspeck.slackmacgap") {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            configuration.createsNewApplicationInstance = false
+            NSWorkspace.shared.openApplication(at: slackAppURL, configuration: configuration) { _, _ in }
+            return
+        }
+
+        BrowserHandoff.focusChromeTab(matchingHosts: ["app.slack.com"], fallbackURL: webView.url ?? homeURL)
+    }
+
+    func openNotificationTarget() {
+        loadHomeIfNeeded()
+        MessagingUnreadDetector.openFirstUnread(app: .slack, in: webView)
+        scheduleUnreadRefresh()
+    }
+
+    func refreshUnreadState() {
+        loadHomeIfNeeded()
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
+        isLoading = true
+        updateNavigationState(for: webView)
+    }
+
+    func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
+        isLoading = false
+        updateNavigationState(for: webView)
+        MessagingUnreadDetector.installUnreadObserver(app: .slack, in: webView)
+        scheduleUnreadRefresh()
+    }
+
+    func webView(_ webView: WKWebView, didFail _: WKNavigation!, withError _: Error) {
+        isLoading = false
+        updateNavigationState(for: webView)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError _: Error) {
+        isLoading = false
+        updateNavigationState(for: webView)
+    }
+
+    private func updateNavigationState(for webView: WKWebView) {
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
+        updateUnreadState()
+    }
+
+    private func observeTitleChanges() {
+        titleObservation = webView.observe(\.title, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.scheduleUnreadRefresh()
+            }
+        }
+    }
+
+    private func scheduleUnreadRefresh() {
+        unreadRefreshTask?.cancel()
+        unreadRefreshTask = Task { @MainActor in
+            for delay in [0, 500, 1_500, 3_000] {
+                if delay > 0 {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                }
+                guard !Task.isCancelled else { return }
+                updateUnreadState()
+            }
+        }
+    }
+
+    private func updateUnreadState() {
+        MessagingUnreadDetector.detect(app: .slack, in: webView) { [weak self] hasUnread in
+            self?.hasUnreadNotification = hasUnread
+        }
+    }
+
+    nonisolated func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "notchUnreadState" else { return }
+        let hasUnread = (message.body as? Bool) ?? false
+        Task { @MainActor in
+            self.hasUnreadNotification = hasUnread
+        }
     }
 }
 
@@ -820,6 +1279,30 @@ struct TelegramWebViewRepresentable: NSViewRepresentable {
     }
 }
 
+struct WhatsAppWebViewRepresentable: NSViewRepresentable {
+    let webView: WKWebView
+
+    func makeNSView(context _: Context) -> TelegramTrackingContainerView {
+        TelegramTrackingContainerView(webView: webView)
+    }
+
+    func updateNSView(_ nsView: TelegramTrackingContainerView, context _: Context) {
+        nsView.setWebView(webView)
+    }
+}
+
+struct SlackWebViewRepresentable: NSViewRepresentable {
+    let webView: WKWebView
+
+    func makeNSView(context _: Context) -> TelegramTrackingContainerView {
+        TelegramTrackingContainerView(webView: webView)
+    }
+
+    func updateNSView(_ nsView: TelegramTrackingContainerView, context _: Context) {
+        nsView.setWebView(webView)
+    }
+}
+
 struct TodoistWebViewRepresentable: NSViewRepresentable {
     let webView: WKWebView
 
@@ -1111,6 +1594,156 @@ struct TelegramTabView: View {
             }
             .buttonStyle(.plain)
             .help("Open in Telegram")
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 2)
+    }
+}
+
+struct WhatsAppTabView: View {
+    @ObservedObject private var store = WhatsAppWebViewStore.shared
+
+    var body: some View {
+        VStack(spacing: 6) {
+            header
+            WhatsAppWebViewRepresentable(webView: store.webView)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18)
+                        .strokeBorder(Color.white.opacity(0.08))
+                }
+        }
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear {
+            store.loadHomeIfNeeded()
+        }
+        .onDisappear {
+            BoringViewCoordinator.shared.setPointerOverEmbeddedWebContent(false)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "message.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(Color.white.opacity(0.08))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("WhatsApp")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(store.isLoading ? "Loading…" : "WhatsApp Web")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.gray)
+            }
+
+            Spacer()
+
+            Button(action: store.goBack) {
+                Image(systemName: "chevron.backward")
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.canGoBack)
+            .opacity(store.canGoBack ? 1 : 0.35)
+
+            Button(action: store.goForward) {
+                Image(systemName: "chevron.forward")
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.canGoForward)
+            .opacity(store.canGoForward ? 1 : 0.35)
+
+            Button(action: store.reload) {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.plain)
+
+            Button(action: store.openInWhatsApp) {
+                Image(systemName: "arrow.up.forward.square")
+            }
+            .buttonStyle(.plain)
+            .help("Open in WhatsApp")
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 2)
+    }
+}
+
+struct SlackTabView: View {
+    @ObservedObject private var store = SlackWebViewStore.shared
+
+    var body: some View {
+        VStack(spacing: 6) {
+            header
+            SlackWebViewRepresentable(webView: store.webView)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18)
+                        .strokeBorder(Color.white.opacity(0.08))
+                }
+        }
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear {
+            store.loadHomeIfNeeded()
+        }
+        .onDisappear {
+            BoringViewCoordinator.shared.setPointerOverEmbeddedWebContent(false)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "number")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(Color.white.opacity(0.08))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Slack")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(store.isLoading ? "Loading…" : "Current Slack workspace")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.gray)
+            }
+
+            Spacer()
+
+            Button(action: store.goBack) {
+                Image(systemName: "chevron.backward")
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.canGoBack)
+            .opacity(store.canGoBack ? 1 : 0.35)
+
+            Button(action: store.goForward) {
+                Image(systemName: "chevron.forward")
+            }
+            .buttonStyle(.plain)
+            .disabled(!store.canGoForward)
+            .opacity(store.canGoForward ? 1 : 0.35)
+
+            Button(action: store.reload) {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.plain)
+
+            Button(action: store.openInSlack) {
+                Image(systemName: "arrow.up.forward.square")
+            }
+            .buttonStyle(.plain)
+            .help("Open in Slack")
         }
         .font(.system(size: 13, weight: .medium))
         .foregroundStyle(.white)

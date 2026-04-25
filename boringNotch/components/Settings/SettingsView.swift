@@ -33,6 +33,12 @@ struct SettingsView: View {
                 NavigationLink(value: "Telegram") {
                     Label("Telegram", systemImage: "paperplane.fill")
                 }
+                NavigationLink(value: "WhatsApp") {
+                    Label("WhatsApp", systemImage: "message.fill")
+                }
+                NavigationLink(value: "Slack") {
+                    Label("Slack", systemImage: "number")
+                }
                 NavigationLink(value: "Notion") {
                     Label("Notion", systemImage: "calendar")
                 }
@@ -80,6 +86,10 @@ struct SettingsView: View {
                     Appearance()
                 case "Telegram":
                     TelegramSettings()
+                case "WhatsApp":
+                    WhatsAppSettings()
+                case "Slack":
+                    SlackSettings()
                 case "Notion":
                     NotionTabSettings()
                 case "Todoist":
@@ -159,6 +169,58 @@ struct TelegramSettings: View {
         }
         .accentColor(.effectiveAccent)
         .navigationTitle("Telegram")
+    }
+}
+
+struct WhatsAppSettings: View {
+    @Default(.showWhatsAppTab) private var showWhatsAppTab
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show WhatsApp tab", isOn: $showWhatsAppTab)
+            } header: {
+                Text("Availability")
+            }
+
+            Section {
+                LabeledContent("In-notch mode", value: "Embedded WhatsApp Web")
+                LabeledContent("Pop-out behavior", value: "Native WhatsApp first, then Chrome")
+                Text("The WhatsApp tab uses its embedded web session for unread badges and opens the first unread thread when the badge is clicked.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Behavior")
+            }
+        }
+        .accentColor(.effectiveAccent)
+        .navigationTitle("WhatsApp")
+    }
+}
+
+struct SlackSettings: View {
+    @Default(.showSlackTab) private var showSlackTab
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show Slack tab", isOn: $showSlackTab)
+            } header: {
+                Text("Availability")
+            }
+
+            Section {
+                LabeledContent("In-notch mode", value: "Embedded Slack web app")
+                LabeledContent("Pop-out behavior", value: "Native Slack first, then Chrome")
+                Text("The Slack tab keeps the current workspace and channel in its web session. Badge clicks open the first unread Slack target found in the sidebar.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Behavior")
+            }
+        }
+        .accentColor(.effectiveAccent)
+        .navigationTitle("Slack")
     }
 }
 

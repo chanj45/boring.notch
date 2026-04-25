@@ -16,12 +16,17 @@ let shadowPadding: CGFloat = 20
 let openNotchSize: CGSize = .init(width: 640, height: 190)
 let secondaryExpandedNotchWidth: CGFloat = 700
 let secondaryExpandedNotchHeight: CGFloat = 608
-let telegramOpenNotchSize: CGSize = .init(width: secondaryExpandedNotchWidth, height: secondaryExpandedNotchHeight * 1.25)
+let whatsAppMinimumWebClientWidth: CGFloat = 748
+let messagingExpandedNotchWidth: CGFloat = whatsAppMinimumWebClientWidth * 1.2
+let messagingExpandedNotchHeight: CGFloat = secondaryExpandedNotchHeight * 1.25
+let telegramOpenNotchSize: CGSize = .init(width: messagingExpandedNotchWidth, height: messagingExpandedNotchHeight)
+let whatsAppOpenNotchSize: CGSize = .init(width: messagingExpandedNotchWidth, height: messagingExpandedNotchHeight)
+let slackOpenNotchSize: CGSize = .init(width: messagingExpandedNotchWidth, height: messagingExpandedNotchHeight)
 let notionCalendarOpenNotchSize: CGSize = .init(width: secondaryExpandedNotchWidth, height: secondaryExpandedNotchHeight)
 let todoistOpenNotchSize: CGSize = .init(width: secondaryExpandedNotchWidth, height: secondaryExpandedNotchHeight)
 let maxOpenNotchSize: CGSize = .init(
-    width: max(openNotchSize.width, max(telegramOpenNotchSize.width, max(notionCalendarOpenNotchSize.width, todoistOpenNotchSize.width))),
-    height: max(openNotchSize.height, max(telegramOpenNotchSize.height, max(notionCalendarOpenNotchSize.height, todoistOpenNotchSize.height)))
+    width: max(openNotchSize.width, max(telegramOpenNotchSize.width, max(whatsAppOpenNotchSize.width, max(slackOpenNotchSize.width, max(notionCalendarOpenNotchSize.width, todoistOpenNotchSize.width))))),
+    height: max(openNotchSize.height, max(telegramOpenNotchSize.height, max(whatsAppOpenNotchSize.height, max(slackOpenNotchSize.height, max(notionCalendarOpenNotchSize.height, todoistOpenNotchSize.height)))))
 )
 let maxWindowSize: CGSize = .init(width: maxOpenNotchSize.width, height: maxOpenNotchSize.height + shadowPadding)
 let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 24), closed: (top: 6, bottom: 14))
@@ -30,6 +35,10 @@ func getOpenNotchSize(for view: NotchViews) -> CGSize {
     switch view {
     case .telegram:
         telegramOpenNotchSize
+    case .whatsApp:
+        whatsAppOpenNotchSize
+    case .slack:
+        slackOpenNotchSize
     case .notionCalendar:
         notionCalendarOpenNotchSize
     case .todoist:

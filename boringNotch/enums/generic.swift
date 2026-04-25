@@ -22,6 +22,8 @@ public enum NotchViews {
     case home
     case shelf
     case telegram
+    case whatsApp
+    case slack
     case notionCalendar
     case todoist
 }

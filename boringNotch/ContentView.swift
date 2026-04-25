@@ -24,6 +24,8 @@ struct ContentView: View {
     @ObservedObject var brightnessManager = BrightnessManager.shared
     @ObservedObject var volumeManager = VolumeManager.shared
     @ObservedObject private var telegramStore = TelegramWebViewStore.shared
+    @ObservedObject private var whatsAppStore = WhatsAppWebViewStore.shared
+    @ObservedObject private var slackStore = SlackWebViewStore.shared
     @State private var hoverTask: Task<Void, Never>?
     @State private var isHovering: Bool = false
     @State private var anyDropDebounceTask: Task<Void, Never>?
@@ -116,6 +118,21 @@ struct ContentView: View {
 
     private var hasCollapsedMessagingNotification: Bool {
         telegramStore.hasUnreadNotification
+            || whatsAppStore.hasUnreadNotification
+            || slackStore.hasUnreadNotification
+    }
+
+    private var collapsedMessagingNotificationAppBundleID: String {
+        if telegramStore.hasUnreadNotification {
+            return "ru.keepcoder.Telegram"
+        }
+        if whatsAppStore.hasUnreadNotification {
+            return "net.whatsapp.WhatsApp"
+        }
+        if slackStore.hasUnreadNotification {
+            return "com.tinyspeck.slackmacgap"
+        }
+        return "ru.keepcoder.Telegram"
     }
 
     private var displayClosedNotchHeight: CGFloat {
@@ -153,8 +170,36 @@ struct ContentView: View {
         return max(0, displayClosedNotchHeight - 12)
     }
 
+    private var collapsedBalancedActivitySideWidth: CGFloat {
+        max(collapsedLeftActivityWidth, collapsedRightActivityWidth) + 10
+    }
+
+    private var collapsedLeftSlotWidth: CGFloat {
+        guard vm.hasNotch && hasCollapsedMessagingNotification else {
+            return collapsedLeftActivityWidth
+        }
+        return collapsedBalancedActivitySideWidth
+    }
+
+    private var collapsedRightSlotWidth: CGFloat {
+        guard vm.hasNotch && hasCollapsedMessagingNotification else {
+            return collapsedRightActivityWidth
+        }
+        return collapsedBalancedActivitySideWidth
+    }
+
+    private var collapsedCenterNotchWidth: CGFloat {
+        guard vm.hasNotch && hasCollapsedMessagingNotification else {
+            return vm.closedNotchSize.width + -cornerRadiusInsets.closed.top
+        }
+        return vm.closedNotchSize.width
+    }
+
     private var collapsedClosedNotchWidth: CGFloat {
         guard hasCollapsedMessagingNotification else { return vm.notchSize.width }
+        if vm.hasNotch {
+            return vm.closedNotchSize.width + collapsedLeftSlotWidth + collapsedRightSlotWidth
+        }
         return vm.closedNotchSize.width + collapsedLeftActivityWidth + collapsedRightActivityWidth + 20
     }
 
@@ -294,10 +339,14 @@ struct ContentView: View {
         .environmentObject(vm)
         .onAppear {
             telegramStore.refreshUnreadState()
+            whatsAppStore.refreshUnreadState()
+            slackStore.refreshUnreadState()
         }
         .onChange(of: vm.notchState) { _, newState in
             if newState == .closed {
                 telegramStore.refreshUnreadState()
+                whatsAppStore.refreshUnreadState()
+                slackStore.refreshUnreadState()
             }
         }
         .onChange(of: vm.anyDropZoneTargeting) { _, isTargeted in
@@ -452,6 +501,10 @@ struct ContentView: View {
                         ShelfView()
                     case .telegram:
                         TelegramTabView()
+                    case .whatsApp:
+                        WhatsAppTabView()
+                    case .slack:
+                        SlackTabView()
                     case .notionCalendar:
                         NotionCalendarTabView()
                     case .todoist:
@@ -505,18 +558,21 @@ struct ContentView: View {
                 return base
             }()
 
-            Image(nsImage: musicManager.albumArt)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .clipShape(
-                    RoundedRectangle(
-                        cornerRadius: closedCornerRadius)
-                )
-                .matchedGeometryEffect(id: "albumArt", in: albumArtNamespace)
-                .frame(
-                    width: scaledArtSize,
-                    height: scaledArtSize
-                )
+            HStack {
+                Image(nsImage: musicManager.albumArt)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(
+                        RoundedRectangle(
+                            cornerRadius: closedCornerRadius)
+                    )
+                    .matchedGeometryEffect(id: "albumArt", in: albumArtNamespace)
+                    .frame(
+                        width: scaledArtSize,
+                        height: scaledArtSize
+                    )
+            }
+            .frame(width: collapsedLeftSlotWidth, height: displayClosedNotchHeight, alignment: .center)
 
             Rectangle()
                 .fill(.black)
@@ -561,8 +617,7 @@ struct ContentView: View {
                         && coordinator.expandingView.type == .music
                         && Defaults[.sneakPeekStyles] == .inline)
                         ? 380
-                        : vm.closedNotchSize.width
-                            + -cornerRadiusInsets.closed.top
+                        : collapsedCenterNotchWidth
                 )
 
             HStack(spacing: 8) {
@@ -590,7 +645,7 @@ struct ContentView: View {
                 .frame(width: 16, height: 12)
             }
             .frame(
-                width: collapsedRightActivityWidth,
+                width: collapsedRightSlotWidth,
                 height: max(
                     0,
                     displayClosedNotchHeight - 12
@@ -606,18 +661,23 @@ struct ContentView: View {
 
     func CollapsedNotificationActivity() -> some View {
         HStack(spacing: 0) {
+            if collapsedLeftSlotWidth > 0 {
+                Rectangle()
+                    .fill(.clear)
+                    .frame(width: collapsedLeftSlotWidth)
+            }
+
             Rectangle()
                 .fill(.black)
                 .frame(
-                    width: vm.closedNotchSize.width
-                        + -cornerRadiusInsets.closed.top
+                    width: collapsedCenterNotchWidth
                 )
 
             HStack {
                 CollapsedMessagingNotificationIcon()
             }
             .frame(
-                width: collapsedRightActivityWidth,
+                width: collapsedRightSlotWidth,
                 height: max(0, displayClosedNotchHeight - 12),
                 alignment: .center
             )
@@ -631,7 +691,7 @@ struct ContentView: View {
     @ViewBuilder
     private func CollapsedMessagingNotificationIcon() -> some View {
         ZStack(alignment: .topTrailing) {
-            AppIcon(for: "ru.keepcoder.Telegram")
+            AppIcon(for: collapsedMessagingNotificationAppBundleID)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(width: collapsedMessagingIconSize, height: collapsedMessagingIconSize)
@@ -646,11 +706,23 @@ struct ContentView: View {
                 }
                 .offset(x: 1, y: -1)
         }
-        .help("Open latest Telegram activity")
+        .help("Open latest messaging activity")
         .onTapGesture {
+            openCollapsedMessagingNotification()
+            doOpen()
+        }
+    }
+
+    private func openCollapsedMessagingNotification() {
+        if telegramStore.hasUnreadNotification {
             coordinator.currentView = .telegram
             telegramStore.openNotificationTarget()
-            doOpen()
+        } else if whatsAppStore.hasUnreadNotification {
+            coordinator.currentView = .whatsApp
+            whatsAppStore.openNotificationTarget()
+        } else if slackStore.hasUnreadNotification {
+            coordinator.currentView = .slack
+            slackStore.openNotificationTarget()
         }
     }
 

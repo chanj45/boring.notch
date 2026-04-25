@@ -178,6 +178,8 @@ extension Defaults.Keys {
     static let tileShowLabels = Key<Bool>("tileShowLabels", default: false)
     static let showCalendar = Key<Bool>("showCalendar", default: false)
     static let showTelegramTab = Key<Bool>("showTelegramTab", default: true)
+    static let showWhatsAppTab = Key<Bool>("showWhatsAppTab", default: true)
+    static let showSlackTab = Key<Bool>("showSlackTab", default: true)
     static let showNotionCalendarTab = Key<Bool>("showNotionCalendarTab", default: true)
     static let showTodoistTab = Key<Bool>("showTodoistTab", default: true)
     static let hideCompletedReminders = Key<Bool>("hideCompletedReminders", default: true)

@@ -192,7 +192,7 @@ class BoringViewCoordinator: ObservableObject {
 
     var currentViewUsesEmbeddedScrollableContent: Bool {
         switch currentView {
-        case .telegram, .notionCalendar, .todoist:
+        case .telegram, .whatsApp, .slack, .notionCalendar, .todoist:
             return true
         case .home, .shelf:
             return false
